@@ -22,14 +22,14 @@ jobs:
           # the runner's glibc (2.39) and refuse to start on Debian 12.
           # arm64 builds on a native arm64 runner rather than cross-compiling,
           # because a musl cross-toolchain is a scavenger hunt.
-          - os: ubuntu-latest
+          - os: blacksmith-2vcpu-ubuntu-2604
             goos: linux
             goarch: amd64
             cc: musl-gcc
             ext: .tar.gz
             label: linux-x64
             mise_task: build:linux-static
-          - os: ubuntu-24.04-arm
+          - os: blacksmith-2vcpu-ubuntu-2404-arm
             goos: linux
             goarch: arm64
             cc: musl-gcc
@@ -38,7 +38,7 @@ jobs:
             mise_task: build:linux-arm64-static
           # macos-14 was retired out from under the v0.9.12 release. The
           # binary's minimum macOS is pinned in mise.toml, not by this image.
-          - os: macos-15
+          - os: blacksmith-6vcpu-macos-latest
             goos: darwin
             goarch: arm64
             cc: cc
@@ -46,7 +46,7 @@ jobs:
             label: macos-arm64
             mise_task: build:mac
             mise_installer_task: build:mac-installer
-          - os: windows-latest
+          - os: blacksmith-2vcpu-windows-2025
             goos: windows
             goarch: amd64
             cc: gcc
@@ -54,7 +54,7 @@ jobs:
             label: windows-x64
             mise_task: build:windows
             mise_installer_task: build:windows-installer
-          - os: windows-11-arm
+          - os: blacksmith-2vcpu-windows-2025
             goos: windows
             goarch: arm64
             cc: clang
@@ -184,7 +184,7 @@ jobs:
   release:
     needs: build
     if: github.event_name == 'release'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - uses: actions/download-artifact@v7
         with:
@@ -220,7 +220,7 @@ jobs:
   notify:
     needs: release
     if: github.event_name == 'release'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     env:
       TAG: ${{ github.event.release.tag_name }}
       RELEASE_NAME: ${{ github.event.release.name }}
@@ -230,7 +230,7 @@ jobs:
       # note carries the link so nobody has to go hunting through Actions.
       DOCKER_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/docker.yml
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@v1
 
       # Fetched once, read by every channel below. Parked in files rather
       # than step outputs so multi-line prose never has to survive a

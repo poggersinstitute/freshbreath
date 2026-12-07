@@ -32,9 +32,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@v1
       - uses: jdx/mise-action@v4
 
       - name: Cache Go modules & build cache
@@ -51,14 +51,14 @@ jobs:
 
   test:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     outputs:
       passed: ${{ steps.stats.outputs.passed }}
       failed: ${{ steps.stats.outputs.failed }}
       skipped: ${{ steps.stats.outputs.skipped }}
       coverage: ${{ steps.stats.outputs.coverage }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@v1
       - uses: jdx/mise-action@v4
 
       # Serial execution reuses the build job's warmed cache rather than
@@ -83,14 +83,14 @@ jobs:
 
   e2e:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     outputs:
       passed: ${{ steps.stats.outputs.passed }}
       failed: ${{ steps.stats.outputs.failed }}
       skipped: ${{ steps.stats.outputs.skipped }}
       coverage: ${{ steps.stats.outputs.coverage }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@v1
       - uses: jdx/mise-action@v4
 
       - name: Cache Go modules & build cache
@@ -132,7 +132,7 @@ jobs:
     # always() so the rate is published even when a check failed or was
     # skipped — the whole point is to see 2/3, not to swallow the result.
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     permissions:
       contents: read
       pull-requests: write
