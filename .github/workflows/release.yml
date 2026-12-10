@@ -154,6 +154,7 @@ jobs:
         with:
           name: freshbreath-${{ github.ref_name }}-${{ matrix.label }}
           path: dist/freshbreath-${{ github.ref_name }}-${{ matrix.label }}${{ matrix.ext }}
+          retention-days: 3
 
       - name: Build & package installer
         if: matrix.mise_installer_task != '' && (matrix.goos != 'darwin' || env.HAS_MACOS_SIGNING == 'true')
@@ -180,6 +181,7 @@ jobs:
           # Glob covers both the Windows .exe and the macOS .pkg, which share
           # the `-setup` suffix by convention.
           path: dist/freshbreath-${{ github.ref_name }}-${{ matrix.label }}-setup.*
+          retention-days: 3
 
   release:
     needs: build
