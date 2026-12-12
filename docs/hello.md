@@ -1,6 +1,8 @@
 ---
 episode: 1
 title: Hello, Fresh Breath
+wallpaper: beach
+wallcolor: "#95AEAA"
 icon: 🌬️
 minutes: 3
 blurb: What it is, and what a plain HTML file can’t do without it.

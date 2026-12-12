@@ -1,6 +1,8 @@
 ---
 advanced: 3
 title: SSH and file sync
+wallpaper: pond
+wallcolor: "#426442"
 icon: 🔐
 minutes: 5
 blurb: Let a browser app push files to a real server, without ever holding a key.

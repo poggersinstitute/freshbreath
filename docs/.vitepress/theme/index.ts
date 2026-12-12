@@ -1,6 +1,7 @@
 import type { Theme } from 'vitepress'
 import Layout from './Layout.vue'
-import { Beat, Say } from './kit'
+import { Say } from './kit'
+import Beat from './Beat.vue'
 import ChatSim from './ChatSim.vue'
 import PlugSim from './PlugSim.vue'
 import OnboardingSim from './OnboardingSim.vue'

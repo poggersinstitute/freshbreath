@@ -2,6 +2,8 @@
 reference: true
 beats: false
 title: API & MCP map
+wallpaper: ring
+wallcolor: "#E0C9A2"
 icon: 🗺️
 blurb: Every HTTP route and MCP endpoint the server mounts.
 ---

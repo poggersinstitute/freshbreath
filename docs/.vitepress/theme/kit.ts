@@ -1,12 +1,13 @@
 // Shared state and the small building blocks every episode uses.
 //
 // * `store` is everything we remember in this browser: which episodes are
-//   finished, Play vs Read, and "Your setup" (server, app name, web path)
+//   finished, and "Your setup" (server, app name, web path)
 //   which fills in every <Say> box. Prompts name the app; the MCP looks up
 //   its nonce by name, so readers never need to copy one.
-// * `Play` is the per-page tutorial state: which beat is on screen and which
-//   beats hold a challenge the reader has finished. The Layout provides it,
-//   <Beat> reads it, and simulations report into it through useBeat().
+// * `Play` is the per-page tutorial state: which beat's windows are open and
+//   which beats hold a challenge the reader has finished. The Layout provides
+//   it, <Beat> reads it, and simulations report into it through useBeat().
+// * `Desk` is how much room the desktop has, so windows can lay themselves out.
 import {
   defineComponent, h, inject, provide, reactive, watch, ref, onMounted,
   watchEffect, type InjectionKey, type Ref
@@ -16,7 +17,6 @@ const KEY = 'frbr-docs-v1'
 
 export const store = reactive({
   ready: false,
-  mode: 'play' as 'play' | 'read',
   done: {} as Record<string, boolean>,
   setup: {
     server: 'http://localhost:9009',
@@ -31,7 +31,6 @@ export function loadStore() {
   if (store.ready) return
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}')
-    if (saved.mode) store.mode = saved.mode
     if (saved.done) store.done = saved.done
     if (saved.setup) {
       store.setup.server = saved.setup.server ?? store.setup.server
@@ -40,9 +39,9 @@ export function loadStore() {
     }
   } catch { /* private window or blocked storage: defaults are fine */ }
   store.ready = true
-  watch(() => [store.mode, store.done, store.setup], () => {
+  watch(() => [store.done, store.setup], () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ mode: store.mode, done: store.done, setup: store.setup }))
+      localStorage.setItem(KEY, JSON.stringify({ done: store.done, setup: store.setup }))
     } catch { /* nothing to do */ }
   }, { deep: true })
 }
@@ -61,19 +60,28 @@ export function say(text: string) {
 }
 
 // ---- Play state -----------------------------------------------------------
+//
+// Each episode is a desktop and each beat is an icon on it. `current` is the
+// beat whose windows are open (-1: just the bare desktop). The Layout owns
+// the moves (open, next, finish) and hands them over here so the windows
+// inside each <Beat> can drive them from their own footers.
 
 export interface Play {
   current: Ref<number>
   count: Ref<number>
+  titles: Ref<string[]>
+  nextChapter: Ref<string | undefined>
   needs: Record<number, boolean>
   passed: Record<number, boolean>
+  open(i: number): void
+  close(): void
+  finish(e?: MouseEvent): void
 }
 
 export const PLAY: InjectionKey<Play> = Symbol('play')
-const BEAT: InjectionKey<number> = Symbol('beat')
+export const BEAT: InjectionKey<number> = Symbol('beat')
 
-export function providePlay(count: Ref<number>): Play {
-  const play: Play = { current: ref(0), count, needs: reactive({}), passed: reactive({}) }
+export function providePlay(play: Play): Play {
   provide(PLAY, play)
   return play
 }
@@ -96,24 +104,33 @@ export function useBeat() {
   }
 }
 
-// One screen of an episode. The markdown config wraps every `## ` section in
-// one of these, so authors never write it by hand.
-export const Beat = defineComponent({
-  name: 'Beat',
-  props: { index: { type: Number, required: true }, title: String },
-  setup(props, { slots }) {
-    provide(BEAT, props.index)
-    const play = inject(PLAY, null)
-    return () => {
-      const visible = !play || store.mode === 'read' || play.current.value === props.index
-      return h('section', {
-        class: ['beat', { passed: play?.passed[props.index] }],
-        'data-beat': props.index,
-        style: visible ? undefined : 'display:none'
-      }, slots.default?.())
-    }
-  }
-})
+// ---- The desk ---------------------------------------------------------------
+//
+// How much room the current desktop has, measured by the Layout. Windows read
+// it to lay themselves out:
+//   wide   - room for a notes window and an app window side by side
+//   medium - one window, with everything poured into it
+//   narrow - a phone: windows stack in the page and scroll with it
+// `left` is where windows may start (right of the icon column), `usable` how
+// wide they may spread before bumping into the right-hand arrow.
+
+export interface Desk {
+  w: number
+  h: number
+  left: number
+  top: number
+  bottom: number
+  usable: number
+  mode: 'wide' | 'medium' | 'narrow'
+  // Where icon `i` sits on the desk, for windows to warp out of and back into.
+  iconAt(i: number | string): { x: number, y: number } | null
+}
+
+export const DESK: InjectionKey<Desk> = Symbol('desk')
+
+// One stacking order for every window on the desk.
+let zTop = 20
+export const raise = () => ++zTop
 
 // Copies text. The Clipboard API only works on HTTPS (or localhost) and in
 // frames allowed to write the clipboard, so a hidden textarea and

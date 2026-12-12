@@ -1,6 +1,8 @@
 ---
 episode: 8
 title: Wrap an API, run a script
+wallpaper: dunes
+wallcolor: "#B67285"
 icon: 🧰
 minutes: 6
 blurb: Virtual services over HTTP, Acts as, MCPs for free, and task services.

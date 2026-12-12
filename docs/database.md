@@ -1,6 +1,8 @@
 ---
 episode: 7
 title: Give it a database
+wallpaper: cabin
+wallcolor: "#5D362A"
 icon: 🗄️
 minutes: 6
 blurb: Write tools as SQL, and call them from the app or your agent.

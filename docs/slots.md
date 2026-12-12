@@ -1,6 +1,8 @@
 ---
 episode: 5
 title: Dev, Staging, Production
+wallpaper: skyline
+wallcolor: "#8D7583"
 icon: 🚦
 minutes: 4
 blurb: Change things safely, then ship them when they’re ready.

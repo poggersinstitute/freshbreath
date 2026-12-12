@@ -1,0 +1,61 @@
+name: Docs
+
+# Builds the docs site (docs/, VitePress) and publishes it to GitHub Pages
+# at https://poggersinstitute.github.io/freshbreath/. Runs whenever docs
+# change on main, or by hand from the Actions tab (any branch the
+# github-pages environment allows).
+#
+# The site is served from the repo's subpath, so DOCS_BASE tells VitePress
+# to prefix every link and asset with /freshbreath/. Locally it's unset and
+# the site sits at the root as usual.
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', '.github/workflows/docs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a newer push wins, but never cut a deploy off midway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    steps:
+      - uses: useblacksmith/checkout@v1
+      # The docs bring their own toolchain: aube (via mise) and Node. The
+      # Go tools in mise.toml aren't needed here, so skip installing them.
+      - uses: jdx/mise-action@v4
+        with:
+          install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install aube
+        run: mise use -g aube@latest
+      - name: Build docs
+        working-directory: docs
+        env:
+          DOCS_BASE: /freshbreath/
+        run: |
+          aube install --frozen-lockfile
+          aube run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

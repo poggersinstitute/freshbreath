@@ -1,6 +1,8 @@
 ---
 episode: 2
 title: Run it, and make yourself
+wallpaper: office
+wallcolor: "#796C66"
 icon: 🚀
 minutes: 4
 blurb: Get the server going and give yourself a login.

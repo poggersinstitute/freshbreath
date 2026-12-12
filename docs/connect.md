@@ -1,6 +1,8 @@
 ---
 episode: 3
 title: Connect your prompt
+wallpaper: diner
+wallcolor: "#8A695A"
 icon: 🤝
 minutes: 3
 blurb: Plug your agent into Fresh Breath, and give an app its first service.

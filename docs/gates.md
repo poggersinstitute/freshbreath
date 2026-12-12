@@ -1,6 +1,8 @@
 ---
 episode: 6
 title: Who gets in
+wallpaper: courtyard
+wallcolor: "#875F46"
 icon: 🚪
 minutes: 4
 blurb: Protected by, Admin auth, and why empty doesn’t mean open.

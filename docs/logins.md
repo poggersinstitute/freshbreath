@@ -1,6 +1,8 @@
 ---
 advanced: 1
 title: Logging in from your app
+wallpaper: barn
+wallcolor: "#3C488F"
 icon: 🔑
 minutes: 5
 blurb: frbr.js, login(), and why the second app never asks.

@@ -59,7 +59,6 @@ html.dark .brand img { filter: invert(1) contrast(1.25) brightness(.85); mix-ble
 .chip { font-size: 13px; padding: 5px 10px; border-radius: 6px; border: 1.5px solid var(--line); background: transparent; color: var(--ink-soft); cursor: pointer; text-decoration: none; line-height: 1.4 }
 .chip:hover { color: var(--ink); border-color: var(--ink-soft) }
 .topbar { display: none }
-main { padding: 40px clamp(16px, 5vw, 64px) 100px; max-width: 960px; width: 100%; min-width: 0 }
 
 /* ---- Type ----------------------------------------------------------------- */
 h1 { font-family: var(--display); font-weight: 400; font-size: clamp(32px, 5vw, 50px); line-height: 1.02; letter-spacing: -.03em; margin: 0 0 16px }
@@ -67,8 +66,6 @@ h1 { font-family: var(--display); font-weight: 400; font-size: clamp(32px, 5vw, 
 .content h3, main > h3 { font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.25; margin: 34px 0 10px }
 .content h4 { font-size: 18px; margin: 22px 0 6px }
 p { margin: 0 0 14px }
-.content > div > *, .content .beat > * { max-width: 70ch }
-.content .beat > .wide, .content .beat > div[class*="sim"], .content .beat > .say, .content .beat > .chat { max-width: none }
 .lede { font-size: 20px; color: var(--ink-soft); margin-bottom: 24px; max-width: 60ch }
 .note { font-size: 14.5px; color: var(--ink-soft) }
 code { font-family: var(--mono); font-size: .86em; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere }
@@ -78,40 +75,9 @@ strong { font-weight: 700 }
 .content li { margin-bottom: 6px }
 .content hr { border: 0; border-top: 1.5px solid var(--line); margin: 30px 0 }
 
-/* ---- Episode header & beats --------------------------------------------- */
-.episode-head { scroll-margin-top: 70px }
-.kicker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-family: var(--mono); font-size: 13px }
-.kicker .ep { background: var(--teal); color: var(--surface); padding: 2px 10px; border-radius: 5px; font-weight: 600 }
-.kicker .mins { color: var(--ink-soft) }
-.kicker .spacer { flex: 1 }
-.mode { display: inline-flex; border: 1.5px solid var(--line); border-radius: 8px; overflow: hidden }
-.mode button { border: 0; background: transparent; padding: 5px 12px; cursor: pointer; font-family: var(--mono); font-size: 13px; color: var(--ink-soft) }
-.mode button[aria-pressed="true"] { background: var(--ink); color: var(--bg) }
-.short { background: var(--surface); border: 1.5px solid var(--line); border-left: 4px solid var(--teal); border-radius: 10px; padding: 14px 18px; margin: 0 0 22px; max-width: 70ch }
-.short b { font-family: var(--mono); color: var(--teal); font-size: 13px; font-weight: 600; display: block; margin-bottom: 4px }
-.short p { margin: 0; font-size: 18px }
 
-.beat-dots { list-style: none; padding: 0; margin: 0 0 8px; display: flex; gap: 6px; flex-wrap: wrap; counter-reset: none }
-.beat-dots li { margin: 0 }
-.beat-dots button { display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--line); background: var(--surface); border-radius: 99px; padding: 3px 12px 3px 3px; cursor: pointer; font-size: 13px; color: var(--ink-soft); max-width: 220px }
-.beat-dots button span { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-family: var(--mono); font-size: 11px; font-weight: 600 }
-.beat-dots button em { font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.beat-dots button.seen span { background: var(--teal-soft); color: var(--teal) }
-.beat-dots button.passed span { background: var(--green); color: var(--surface) }
-.beat-dots button.on { border-color: var(--teal); color: var(--ink); font-weight: 600 }
-.beat-dots button.on span { background: var(--teal); color: var(--surface) }
-.beat-dots button:not(.on) em { display: none }
-.beat-dots button:not(.on) { padding-right: 3px }
-
-.playing .content .beat { animation: beatIn .35s ease }
-.playing .content .beat > h2:first-child { margin-top: 26px }
-@keyframes beatIn { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
-
-.beat-foot { display: flex; align-items: center; gap: 12px; margin-top: 34px; padding-top: 20px; border-top: 1.5px solid var(--line); max-width: 70ch }
-.beat-foot .count { flex: 1; text-align: center; font-family: var(--mono); font-size: 13px; color: var(--ink-soft) }
-.read-foot { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-top: 46px; padding-top: 22px; border-top: 1.5px solid var(--line); max-width: 70ch }
-
-.finish { position: relative; overflow: hidden; margin-top: 34px; padding: 26px 24px; border-radius: 14px; background: var(--green-soft); border: 2px solid var(--green); max-width: 70ch; animation: beatIn .4s ease }
+/* ---- The celebration window ------------------------------------------------ */
+.finish { position: relative; overflow: hidden; padding: 18px 6px 6px }
 .finish b { display: block; font-family: var(--display); font-size: 30px; font-weight: 400; color: var(--green); letter-spacing: -.02em; margin-bottom: 6px }
 .finish-actions { display: flex; gap: 10px; flex-wrap: wrap }
 .confetti { position: absolute; inset: 0; pointer-events: none }
@@ -179,7 +145,7 @@ strong { font-weight: 700 }
 .ph.filled { border-bottom-style: solid; background: var(--green-soft); color: var(--green); border-bottom-color: var(--green) }
 
 /* ---- Code (Shiki, dark) ---------------------------------------------------- */
-div[class*="language-"] { position: relative; margin: 12px 0 18px; background: var(--code-bg); border-radius: 10px; max-width: 70ch }
+div[class*="language-"] { position: relative; margin: 12px 0 18px; background: var(--code-bg); border-radius: 10px }
 div[class*="language-"] pre { margin: 0; padding: 16px 18px; overflow-x: auto; font-family: var(--mono); font-size: 13.5px; line-height: 1.6; background: transparent !important }
 div[class*="language-"] code { background: none; padding: 0; font-size: inherit; color: var(--code-ink) }
 div[class*="language-"] .lang { position: absolute; top: 6px; right: 12px; font-family: var(--mono); font-size: 11px; color: var(--code-dim); transition: opacity .2s }
@@ -188,7 +154,7 @@ div[class*="language-"] button.copy::before { content: "Copy"; font: 600 12px va
 div[class*="language-"] button.copy.copied::before { content: "Copied" }
 div[class*="language-"]:hover button.copy { opacity: 1 }
 div[class*="language-"]:hover .lang { opacity: 0 }
-.vp-code-group { margin: 12px 0 18px; max-width: 70ch }
+.vp-code-group { margin: 12px 0 18px }
 .vp-code-group .tabs { display: flex; gap: 4px; flex-wrap: wrap }
 .vp-code-group .tabs input { position: absolute; opacity: 0; pointer-events: none }
 .vp-code-group .tabs label { padding: 7px 14px; border-radius: 8px 8px 0 0; cursor: pointer; font-family: var(--mono); font-size: 13px; color: var(--ink-soft); background: var(--surface-2) }
@@ -204,11 +170,8 @@ div[class*="language-"]:hover .lang { opacity: 0 }
 .content th { font-family: var(--mono); font-size: 13px; font-weight: 600; background: var(--surface-2) }
 
 /* ---- Home ---------------------------------------------------------------- */
-.hero-word { font-family: var(--display); font-weight: 400; font-size: clamp(56px, 11vw, 124px); line-height: .86; letter-spacing: -.045em; margin: 0 0 20px; width: fit-content; background: linear-gradient(100deg, var(--teal), var(--violet) 55%, var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent }
-.hero-word span { display: block; font-family: var(--mono); font-size: 13px; letter-spacing: 0; font-weight: 500; color: var(--teal); margin-bottom: 18px; line-height: 1; -webkit-text-fill-color: var(--teal) }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 30px }
 .hero-actions kbd { background: transparent; color: inherit }
-.home-content > div > * { max-width: 70ch }
 .path { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 8px }
 .path a { display: flex; gap: 14px; align-items: center; padding: 12px 16px; border-radius: 10px; background: var(--surface); border: 1.5px solid var(--line); color: var(--ink); text-decoration: none; transition: transform .15s, border-color .15s }
 .path a:hover { border-color: var(--teal); transform: translateX(4px) }
@@ -257,7 +220,7 @@ div[class*="language-"]:hover .lang { opacity: 0 }
 .field input:focus, .field select:focus { border-color: var(--teal); outline: none }
 .field small { display: block; color: var(--ink-soft); font-weight: 400; font-size: 13px; margin-top: 4px }
 
-.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 700; font-size: 14px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 70 }
+.toast { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 700; font-size: 14px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 70 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0) }
 
 /* ---- Simulations: the shared frame ---------------------------------------- */
@@ -330,47 +293,6 @@ html.dark .webapp { --wa-bg: #12151b; --wa-ink: #e6e9ef; --wa-soft: #8d95a5; --w
 .webapp label { display: block; font-size: 12.5px; font-weight: 600; color: var(--wa-soft); margin-bottom: 3px }
 .webapp code { background: var(--wa-tint); color: var(--wa-ink) }
 
-/* ---- Leaving an episode: an effect, then the slide ------------------------
-   Each effect is a fixed overlay blended with mix-blend-mode, so whatever
-   passes under it is inverted or recoloured: white + difference inverts,
-   a colour + hue re-tints. The slide underneath is the same every time. */
-main { position: relative }
-main.leaving > article { animation: slideOut .45s ease-in .35s forwards }
-main.arriving > article { animation: slideIn .45s ease-out }
-.fx { position: fixed; inset: 0; pointer-events: none; z-index: 45; overflow: hidden; mix-blend-mode: difference }
-.fx i { position: absolute; display: none }
-
-/* Shimmer: a soft-edged band that inverts what it crosses, with tinted
-   fringes (difference turns teal and pink into their opposites). */
-.fx-shimmer::before { content: ""; position: absolute; inset: -20% -60%;
-  background: linear-gradient(105deg, transparent 34%, #3b8796 40%, #fff 46%, #fff 54%, #ff5f8a 60%, transparent 66%);
-  animation: fxSweep .8s cubic-bezier(.5, 0, .3, 1) forwards }
-@keyframes fxSweep { from { transform: translateX(65%) } to { transform: translateX(-65%) } }
-
-/* Ripple: thin inverting rings spreading out from the button. */
-.fx-ripple i { display: block; left: var(--x); top: var(--y); width: 0; height: 0; transform: translate(-50%, -50%); border-radius: 50%;
-  border: 18px solid #fff; animation: fxRing .9s cubic-bezier(.2, .6, .3, 1) forwards; opacity: 0 }
-.fx-ripple i:nth-child(n+4) { display: none }
-.fx-ripple i:nth-child(2) { animation-delay: .1s; border-width: 9px }
-.fx-ripple i:nth-child(3) { animation-delay: .2s; border-width: 4px }
-@keyframes fxRing { 0% { opacity: 1; width: 0; height: 0 } 75% { opacity: 1 } 100% { opacity: 0; width: 280vmax; height: 280vmax } }
-
-/* Blinds: stripes flip across, inverting as they go, then fold away. */
-.fx-blinds i { display: block; left: 0; right: 0; height: calc(100% / 8 + 1px); top: calc((var(--n) - 1) * 100% / 8);
-  background: #fff; transform-origin: left; transform: scaleX(0);
-  animation: fxBlind .75s cubic-bezier(.6, 0, .3, 1) calc(var(--n) * 35ms) forwards }
-@keyframes fxBlind { 0% { transform: scaleX(0); transform-origin: left } 45% { transform: scaleX(1); transform-origin: left }
-  55% { transform: scaleX(1); transform-origin: right } 100% { transform: scaleX(0); transform-origin: right } }
-
-/* Prism: a rainbow iris opening from the button, every colour flipped. */
-.fx-prism::before { content: ""; position: absolute; inset: 0;
-  background: conic-gradient(from 200deg at var(--x) var(--y), #ff5f8a, #ffb685, #ffe07a, #4ff0e6, #9cc6f0, #c4b3ef, #ff5f8a);
-  clip-path: circle(0 at var(--x) var(--y)); animation: fxIris .8s cubic-bezier(.5, 0, .2, 1) forwards }
-@keyframes fxIris { 0% { clip-path: circle(0 at var(--x) var(--y)); opacity: 1 } 60% { clip-path: circle(150% at var(--x) var(--y)); opacity: .85 } 100% { clip-path: circle(150% at var(--x) var(--y)); opacity: 0 } }
-
-@keyframes slideOut { to { opacity: 0; transform: translateX(-60px) } }
-@keyframes slideIn { from { opacity: 0; transform: translateX(60px) } to { opacity: 1; transform: none } }
-
 /* ---- ChatSim ---------------------------------------------------------------- */
 .chat ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px }
 .chat li { max-width: 88%; padding: 10px 14px; border-radius: 12px; margin: 0; font-size: 16px }
@@ -387,6 +309,163 @@ main.arriving > article { animation: slideIn .45s ease-out }
 .composer p { flex: 1; margin: 0; font-size: 15px; color: var(--ink) }
 .composer.idle p { color: var(--ink-soft); font-style: italic }
 
+/* ---- The desk -----------------------------------------------------------------
+   Every page is a desktop. The wallpapers sit side by side in one long strip
+   (.walls) that slides along when you change desktops; while it slides the
+   whole frame dips back a little, like a workspace switcher. Icons, the
+   hovering title and windows live on .desk-layer, which slides off one side
+   and in from the other. */
+.desk { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden; min-width: 0; isolation: isolate; background: #0d141b }
+.wall-frame { position: absolute; inset: 0; overflow: hidden; z-index: -1 }
+.wall-frame.sliding { animation: dip .82s cubic-bezier(.65, 0, .35, 1) }
+@keyframes dip { 0%, 100% { transform: none; border-radius: 0 } 45%, 60% { transform: scale(.93); border-radius: 18px } }
+.walls { display: flex; height: 100%; transition: transform .82s cubic-bezier(.65, 0, .35, 1); will-change: transform }
+.wall { flex: 0 0 100%; height: 100%; background: center / cover no-repeat; transition: background-image .2s }
+html.dark .wall { filter: brightness(.72) saturate(.9) }
+
+.desk-layer { position: absolute; inset: 0 }
+.desk-layer.leaving { animation: layerOut .3s cubic-bezier(.6, 0, .9, .5) forwards; pointer-events: none }
+.desk-layer.arriving { animation: layerIn .52s cubic-bezier(.15, .8, .25, 1) }
+@keyframes layerOut { to { transform: translateX(calc(var(--dir) * -34%)); opacity: 0 } }
+@keyframes layerIn { from { transform: translateX(calc(var(--dir) * 34%)); opacity: 0 } }
+
+/* Windows are positioned on this layer, which lets clicks through to the
+   icons everywhere a window isn't. */
+.beats-layer { position: absolute; inset: 0; pointer-events: none }
+.beats-layer .beat { display: contents }
+.beats-layer .win { pointer-events: auto }
+
+/* Glass: the frosted panel everything hovering on a wallpaper sits on. */
+.hover-title, .tray > *, .edge, .icon .label {
+  backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4) }
+
+/* ---- The hovering title: the bare desktop's sign ------------------------ */
+.hover-title { position: absolute; top: 32px; right: 76px; width: min(500px, calc(100% - 240px)); padding: 22px 24px 24px; border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent); border: 1px solid color-mix(in srgb, #fff 45%, transparent);
+  box-shadow: 0 24px 60px -24px rgba(10, 20, 30, .55); transition: opacity .35s, transform .35s, filter .35s }
+.hover-title.away { opacity: 0; transform: translateY(-10px) scale(.97); filter: blur(4px); pointer-events: none }
+.hover-title h1 { font-size: clamp(30px, 3.6vw, 44px); margin: 0 0 10px }
+.hover-title .h-ic { margin-right: 10px }
+.hover-title .short { font-size: 17px; margin: 0 0 18px; color: var(--ink) }
+.hover-actions { display: flex; gap: 10px; flex-wrap: wrap }
+.kicker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-family: var(--mono); font-size: 13px }
+.kicker .ep { background: var(--teal); color: var(--surface); padding: 2px 10px; border-radius: 5px; font-weight: 600 }
+.kicker .mins { color: var(--ink-soft) }
+
+/* Home: the hero floats above a welcome window. */
+.stage { position: absolute; inset: 32px 76px 80px 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; align-items: flex-start; scrollbar-width: none }
+.desk:not(.home) .stage { left: 76px }
+.hover-title.hero { position: static; width: min(640px, 100%) }
+.hero-word { font-family: var(--display); font-weight: 400; font-size: clamp(56px, 8vw, 112px); line-height: .86; letter-spacing: -.045em; margin: 0 0 18px; width: fit-content; background: linear-gradient(100deg, var(--teal), var(--violet) 55%, var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent }
+.hero-word span { display: block; font-family: var(--mono); font-size: 13px; letter-spacing: 0; font-weight: 500; color: var(--teal); margin-bottom: 18px; line-height: 1; -webkit-text-fill-color: var(--teal) }
+.stage .win.static { width: min(640px, 100%); flex: none }
+.btn.glassy { background: color-mix(in srgb, var(--surface) 55%, transparent) }
+
+/* ---- Icons ------------------------------------------------------------------ */
+.icons { position: absolute; top: 28px; left: 34px; bottom: 80px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 126px); grid-auto-columns: 98px; gap: 4px 6px; align-content: start }
+.icon { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 4px; border-radius: 10px; cursor: pointer; text-align: center; -webkit-tap-highlight-color: transparent }
+.icon:focus-visible { outline: 2px solid #fff; outline-offset: 0 }
+.icon .glyph { position: relative; width: 50px; height: 56px; flex: none; transition: transform .2s cubic-bezier(.3, 1.6, .5, 1) }
+.icon:hover .glyph { transform: translateY(-3px) scale(1.06) }
+.icon:active .glyph { transform: scale(.94) }
+.icon .label { font-size: 12.5px; line-height: 1.25; font-weight: 600; color: #fff; padding: 2px 7px 3px; border-radius: 6px; background: rgba(12, 20, 30, .38);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .5); max-width: 100%; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: none }
+.icon.on .label { background: var(--teal); text-shadow: none }
+.icon.on .glyph { filter: drop-shadow(0 0 10px color-mix(in srgb, #fff 70%, transparent)) }
+
+/* A page with a folded corner and a few lines of text. */
+.g-doc { background: linear-gradient(225deg, transparent 12px, #fdfcf7 12px); border-radius: 4px; box-shadow: 0 6px 14px -4px rgba(0, 0, 0, .45) }
+.g-doc::before { content: ""; position: absolute; top: 0; right: 0; width: 17px; height: 17px; background: linear-gradient(225deg, transparent 50%, #d9d4c3 50%); border-radius: 0 0 0 3px }
+.g-doc::after { content: ""; position: absolute; left: 9px; right: 11px; top: 22px; height: 22px;
+  background: repeating-linear-gradient(#b9c3cc 0 2px, transparent 2px 6px) }
+/* A little app window: title bar with lights, a screen. */
+.g-app { width: 58px; height: 46px; margin: 5px 0; border-radius: 7px; background: linear-gradient(160deg, var(--violet), #2b2760); box-shadow: 0 6px 14px -4px rgba(0, 0, 0, .5), inset 0 0 0 1.5px rgba(255, 255, 255, .25) }
+.g-app::before { content: ""; position: absolute; top: 5px; left: 6px; width: 5px; height: 5px; border-radius: 50%; background: #ff6b81; box-shadow: 8px 0 #ffd36e, 16px 0 #63d39a }
+.g-app::after { content: ""; position: absolute; inset: 14px 5px 5px; border-radius: 3px; background: linear-gradient(135deg, #5cc9c9, #b6a9f2 60%, #ff7fa2) }
+.glyph em { position: absolute; z-index: 1; right: -7px; bottom: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--ink); color: var(--bg);
+  font: 600 11px/20px var(--mono); font-style: normal; box-shadow: 0 2px 6px rgba(0, 0, 0, .35) }
+.icon.seen .glyph em { background: var(--teal); color: #fff }
+.icon.passed .glyph em, .icon.passed .g-tile::after { background: var(--green); color: #fff }
+.icon.passed .glyph em { font-size: 0 } .icon.passed .glyph em::before { content: "✓"; font-size: 11px }
+/* An emoji on a glassy tile: chapters on the home desk. */
+.g-tile { width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; font-size: 30px; background: color-mix(in srgb, var(--surface) 70%, transparent);
+  box-shadow: 0 6px 14px -4px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .6); backdrop-filter: blur(8px) }
+.icon.passed .g-tile::after { content: "✓"; position: absolute; right: -5px; bottom: -5px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700 }
+.chapters { grid-auto-columns: 94px; grid-template-rows: repeat(auto-fill, 118px) }
+
+/* ---- Windows ------------------------------------------------------------------ */
+.win { position: absolute; display: flex; flex-direction: column; background: var(--surface); border-radius: 12px; overflow: hidden; transform: rotate(var(--tilt, 0deg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent), 0 30px 70px -20px rgba(8, 16, 26, .6), 0 10px 22px -12px rgba(8, 16, 26, .45);
+  transform-origin: 0 0; font-size: 16px; line-height: 1.6 }
+.win.static { position: relative; transform: none }
+.win.dragging { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent), 0 40px 90px -20px rgba(8, 16, 26, .7); user-select: none }
+.win-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: grab; user-select: none; touch-action: none;
+  background: linear-gradient(var(--surface), color-mix(in srgb, var(--surface-2) 70%, var(--surface))); border-bottom: 1px solid var(--line) }
+.win.static .win-bar { cursor: default }
+.win.dragging .win-bar { cursor: grabbing }
+.win-lights { display: flex; gap: 7px; flex: none }
+.light { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; background: #ff6b81; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15) }
+.light.min { background: #ffd36e } .light.max { background: #63d39a }
+button.light { cursor: pointer; position: relative }
+button.light:hover::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px/1 var(--body); color: rgba(60, 0, 10, .7) }
+.win-title { flex: 1; min-width: 0; text-align: center; margin-right: 50px; font: 500 12.5px var(--mono); color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.win-ic { margin-right: 7px }
+.win-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 26px 22px; scrollbar-width: thin }
+.win-body > :first-child, .win-body > .content > :first-child { margin-top: 18px }
+.win-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface-2) }
+.win-foot .count { flex: 1; text-align: center; font-family: var(--mono); font-size: 12.5px; color: var(--ink-soft) }
+.win .content h2, .win-body > h2 { font-family: var(--display); font-weight: 400; font-size: clamp(24px, 2.6vw, 30px); line-height: 1.1; letter-spacing: -.02em; margin: 18px 0 14px }
+
+/* The app window: darker chrome, and the sim drops its own frame because the
+   window is the frame now. */
+.win-app { background: var(--surface) }
+.win-app .win-bar { background: linear-gradient(#2b3a4a, #1e2a37); border-bottom-color: #121b24 }
+.win-app .win-title { color: #dce6ec }
+.win-app .win-body { padding: 0 }
+.win-app .win-body > :first-child { margin-top: 0 }
+.win-app .sim, .inline-app .sim { margin: 0; border: 0; border-radius: 0; box-shadow: none }
+.win-app .sim-head > b { display: none }
+.win-app .sim-head:not(:has(> :not(b, .spacer))) { display: none }
+.inline-app { margin: 18px -26px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+
+/* Sticky notes: "Think of it like…", stuck to the wallpaper, or inside the
+   notes window when there's no room on the wall. */
+.win-note, .sticky-inline .custom-block.info { background: #fff3a8; color: #3b3413; font-family: "Patrick Hand", var(--body); font-size: 19px; line-height: 1.35 }
+.win-note { border-radius: 2px 2px 14px 2px; overflow: visible;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .06), 0 18px 30px -14px rgba(60, 40, 0, .55), inset 0 -24px 30px -26px rgba(120, 90, 0, .4) }
+.win-tape { position: absolute; top: -11px; left: 50%; width: 92px; height: 24px; margin-left: -46px; cursor: grab; touch-action: none; z-index: 1;
+  background: color-mix(in srgb, #fff 55%, transparent); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); transform: rotate(-3deg) }
+.win-note .win-body { padding: 20px 20px 18px; overflow: visible }
+.win-note .win-body > :first-child { margin-top: 0 }
+.win-note .custom-block.info, .sticky-inline .custom-block.info { margin: 0; padding: 0; background: none; border: 0 }
+.sticky-inline .custom-block.info { background: #fff3a8; padding: 16px 20px; margin: 22px 6px 6px; border-radius: 2px 2px 12px 2px; transform: rotate(-1deg);
+  box-shadow: 0 12px 22px -14px rgba(60, 40, 0, .55) }
+.win-note .custom-block-title, .sticky-inline .custom-block.info .custom-block-title { font-family: "Patrick Hand", var(--body) !important; font-size: 22px !important; color: #7a4f00 !important; margin-bottom: 6px }
+html.dark .win-note, html.dark .sticky-inline .custom-block.info { background: #e8d97a; color: #2d2708 }
+
+/* ---- Edges: ‹ › to the neighbouring desktops ------------------------------ */
+.edge { position: absolute; top: 50%; z-index: 900; display: flex; align-items: center; height: 84px; margin-top: -42px; padding: 0; border: 1px solid rgba(255, 255, 255, .45);
+  background: rgba(12, 20, 30, .28); color: #fff; cursor: pointer; transition: background .2s, width .25s; width: 34px; overflow: hidden }
+.edge.prev { left: 0; border-left: 0; border-radius: 0 14px 14px 0; flex-direction: row }
+.edge.next { right: 0; border-right: 0; border-radius: 14px 0 0 14px; flex-direction: row-reverse }
+.edge .chev { flex: none; width: 32px; text-align: center; font-size: 34px; line-height: 1; font-weight: 300; text-shadow: 0 1px 4px rgba(0, 0, 0, .5) }
+.edge-tip { white-space: nowrap; font-size: 13.5px; font-weight: 600; text-align: left; opacity: 0; transition: opacity .2s; padding: 0 4px }
+.edge.next .edge-tip { text-align: right }
+.edge-tip small { display: block; font: 500 11px var(--mono); opacity: .8 }
+.edge:hover, .edge:focus-visible { background: rgba(12, 20, 30, .62); width: 240px }
+.edge:hover .edge-tip, .edge:focus-visible .edge-tip { opacity: 1 }
+
+/* ---- The tray --------------------------------------------------------------- */
+.tray { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 800; display: flex; justify-content: center; pointer-events: none }
+.tray > * { pointer-events: auto; background: rgba(12, 20, 30, .42); border: 1px solid rgba(255, 255, 255, .28); color: #fff; border-radius: 99px }
+.pager { display: flex; align-items: center; gap: 6px; padding: 8px 14px }
+.pager button { width: 9px; height: 9px; padding: 0; border-radius: 99px; border: 0; background: rgba(255, 255, 255, .45); cursor: pointer; transition: width .3s, background .3s }
+.pager button:hover { background: #fff }
+.pager button.done { background: var(--green) }
+.pager button.on { width: 26px; background: #fff }
+.pager-label { margin-left: 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0, 0, 0, .4) }
+.clock { position: absolute; right: 16px; bottom: 0; padding: 7px 12px; font: 500 12.5px var(--mono) }
+
 /* ---- Mobile ---------------------------------------------------------------- */
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr) }
@@ -397,12 +476,26 @@ main.arriving > article { animation: slideIn .45s ease-out }
   .side.open { transform: none }
   .scrim { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 25 }
   .scrim.show { display: block }
-  main { padding-top: 24px }
   .flow .arr { transform: rotate(90deg); flex-basis: 100%; text-align: center }
-  .beat-foot .btn { padding: 9px 12px; font-size: 14px }
+  /* On a phone the desk is a page: the wallpaper stays put behind it, and
+     the title, icons and windows stack and scroll. */
+  .desk { position: relative; height: auto; min-height: calc(100dvh - 57px); overflow: visible }
+  .wall-frame { position: fixed; top: 57px }
+  .desk-layer { position: relative; display: flex; flex-direction: column; gap: 16px; padding: 16px 30px 90px }
+  .hover-title, .hover-title.away { position: relative; top: auto; right: auto; width: auto; opacity: 1; transform: none; filter: none; pointer-events: auto }
+  .icons, .chapters { position: static; display: flex; flex-wrap: wrap; gap: 2px }
+  .icon { width: 86px }
+  .beats-layer { position: static; pointer-events: auto; display: flex; flex-direction: column; gap: 14px }
+  .stage, .desk:not(.home) .stage { position: static; overflow: visible }
+  .win-body { padding: 4px 18px 18px }
+  .inline-app { margin: 18px -18px }
+  .edge { position: fixed; width: 24px; height: 64px; margin-top: -32px }
+  .edge:hover, .edge:focus-visible { width: 24px }
+  .edge .chev { width: 22px; font-size: 26px }
+  .edge-tip, .clock, .pager-label { display: none }
+  .tray { position: fixed }
   .chat li { max-width: 100% }
 }
-@media (prefers-reduced-motion: reduce) { .fx { display: none } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
 .field small.bad { color: var(--red) }
 .field input[aria-invalid="true"] { border-color: var(--red) }

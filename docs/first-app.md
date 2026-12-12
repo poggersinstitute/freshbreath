@@ -1,6 +1,8 @@
 ---
 episode: 4
 title: Your first app
+wallpaper: skatepark
+wallcolor: "#A78E87"
 icon: 🎫
 minutes: 5
 blurb: Make an app, give it an address, and have Claude publish into it.

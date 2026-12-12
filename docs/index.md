@@ -1,6 +1,8 @@
 ---
 layout: home
 title: Fresh Breath
+wallpaper: blossom
+wallcolor: "#B7B8BA"
 tagline: A personal app server for the little HTML tools you build with Claude. It gives them sign-in, a database and connections to everything else, and you run it mostly by talking to your agent.
 ---
 

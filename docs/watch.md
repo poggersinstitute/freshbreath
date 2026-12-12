@@ -1,6 +1,8 @@
 ---
 advanced: 2
 title: Live updates
+wallpaper: wave
+wallcolor: "#46406E"
 icon: 📡
 minutes: 5
 blurb: Hear about changes the moment anyone makes them.
