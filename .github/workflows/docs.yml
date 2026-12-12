@@ -10,7 +10,9 @@ name: Docs
 # the site sits at the root as usual.
 on:
   push:
-    branches: [main]
+    # docs-desktop is temporary: it lets the desktop redesign go live before
+    # it merges. Drop it (and its github-pages branch policy) after merging.
+    branches: [main, docs-desktop]
     paths: ['docs/**', '.github/workflows/docs.yml']
   workflow_dispatch:
 
