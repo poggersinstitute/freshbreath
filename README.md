@@ -1,3 +1,5 @@
+![Fresh Breath](docs/public/freshbreath.gif)
+
 # Fresh Breath
 
 **𝓐 𝓹𝓮𝓻𝓼𝓸𝓷𝓪𝓵 𝓪𝓹𝓹 𝓼𝓮𝓻𝓿𝓮𝓻.**
