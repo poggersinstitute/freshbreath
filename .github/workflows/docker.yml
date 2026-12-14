@@ -21,7 +21,7 @@ on:
 
 env:
   GHCR_IMAGE: ghcr.io/${{ github.repository }}
-  DOCKERHUB_IMAGE: docker.io/${{ github.repository }}
+  DOCKERHUB_IMAGE: docker.io/jrecyclebin/freshbreath
 
 jobs:
   images:
