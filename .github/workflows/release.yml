@@ -54,16 +54,19 @@ jobs:
             label: windows-x64
             mise_task: build:windows
             mise_installer_task: build:windows-installer
-          # windows-11-arm is GitHub-hosted, deliberately: Blacksmith has no
-          # Windows arm64 runners, and its x64 image can't run msys2's
-          # clangarm64 toolchain (arm64 PE binaries won't execute on x64
-          # Windows) — the v0.10.1 release failed on exactly that. Native
-          # arm64 is also the mise.toml doctrine for arm64: cross-toolchains
-          # are a scavenger hunt.
-          - os: windows-11-arm
+          # Cross-compiled on the Linux runner: Blacksmith has no Windows
+          # arm64 image, and msys2's clangarm64 toolchain is arm64-native, so
+          # it can't run on the x64 Windows image (the v0.10.1 release failed
+          # on exactly that). Ubuntu's aarch64 mingw-w64 cross gcc targets
+          # the same windows-gnu ABI — -mthreads included — and it's the CC
+          # that build:windows-arm64 in mise.toml always named anyway, so
+          # this is the build the task always described. NSIS is
+          # cross-platform, so the setup.exe builds here too. Everything on
+          # Blacksmith, no GitHub-hosted stragglers.
+          - os: blacksmith-2vcpu-ubuntu-2604
             goos: windows
             goarch: arm64
-            cc: clang
+            cc: aarch64-w64-mingw32-gcc
             ext: .zip
             label: windows-arm64
             mise_task: build:windows-arm64
@@ -82,13 +85,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      # This must precede mise-action: the GitHub windows-11-arm image has
-      # no unzip, and mise-action needs it to unpack mise's Windows archive
-      # (v0.10.1's dispatch smoke test died on exactly that). The Blacksmith
-      # x64 image ships unzip, so this is a no-op there in practice, but both
-      # rows keep it so mise never depends on what the image happens to pack.
+      # Windows runner prep, before mise-action: mise needs unzip to unpack
+      # its Windows archive, and choco zip serves build.sh's packaging step.
+      # (The Blacksmith x64 image already ships unzip; this is belt and
+      # braces. The arm64 row no longer passes through here — it runs on
+      # Linux and gets its toolchain from apt below.)
       - name: Install zip & unzip
-        if: matrix.goos == 'windows'
+        if: runner.os == 'Windows'
         run: choco install zip unzip -y
         shell: powershell
 
@@ -99,46 +102,27 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Install MinGW (Windows x64 only)
-        if: matrix.goos == 'windows' && matrix.goarch == 'amd64'
+        if: runner.os == 'Windows' && matrix.goarch == 'amd64'
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc
           path-type: inherit
 
-      - name: Install MinGW (Windows arm64 only)
-        id: msys2-arm64
-        if: matrix.goos == 'windows' && matrix.goarch == 'arm64'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: clangarm64
-          update: true
-          install: mingw-w64-clang-aarch64-gcc
-
-      # Windows arm64 toolchain: build with msys2's clangarm64 clang, not the
-      # runner's preinstalled LLVM. Go's cgo appends `-mthreads` to the C
-      # compiler on Windows, and the preinstalled clang targets the MSVC ABI
-      # (aarch64-pc-windows-msvc), which rejects `-mthreads` as unsupported
-      # (golang/go#80290; Go 1.27+ restricts the flag to MinGW, but the
-      # MinGW toolchain is the tidier home here regardless — see below).
-      # msys2's clangarm64 clang targets the GNU/MinGW ABI
-      # (aarch64-w4-windows-gnu), where `-mthreads` is accepted — and it
-      # ships a real libm.a, so the old MSVC `-lm` stub (a missing `m.lib`
-      # workaround) is gone too: keeping it would shadow the real libm.a
-      # under the GNU linker's `-lm` search.
-      #
-      # Put msys2's clangarm64/bin ahead of the runner's preinstalled LLVM on
-      # PATH so the bare `clang` in matrix.cc resolves to msys2's. GITHUB_PATH
-      # entries are prepended, so this wins over the system clang for the
-      # build step (and anything else that says `clang`). The install step
-      # only runs for arm64, so the x64 job's PATH is untouched.
-      - name: Put msys2 clangarm64 on PATH (Windows arm64 only)
-        if: matrix.goos == 'windows' && matrix.goarch == 'arm64'
-        shell: bash
-        run: echo "${{ steps.msys2-arm64.outputs.msys2-location }}/clangarm64/bin" >> "$GITHUB_PATH"
+      # The Windows arm64 row runs on this Linux runner (see the matrix), so
+      # its toolchain is an apt install rather than an msys2 one: the aarch64
+      # mingw-w64 gcc targets the same windows-gnu ABI the msys2 clangarm64
+      # build used. nsis brings makensis for the setup.exe, which is a
+      # cross-platform compiler of an arch-agnostic installer; zip and unzip
+      # serve the packaging scripts like they do on the musl rows.
+      - name: Install Windows cross toolchain (Linux host, Windows target)
+        if: runner.os == 'Linux' && matrix.goos == 'windows'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-aarch64 binutils-mingw-w64-aarch64 nsis zip unzip
 
       - name: Install NSIS
-        if: matrix.goos == 'windows'
+        if: runner.os == 'Windows'
         shell: powershell
         run: |
           choco install nsis -y
