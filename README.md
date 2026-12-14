@@ -1,3 +1,5 @@
+![Fresh Breath](docs/public/freshbreath.gif)
+
 # Fresh Breath
 
 **𝓐 𝓹𝓮𝓻𝓼𝓸𝓷𝓪𝓵 𝓪𝓹𝓹 𝓼𝓮𝓻𝓿𝓮𝓻.**
@@ -6,7 +8,8 @@
 * For writing quick MCP wrappers around SQLite queries, HTTP APIs, or scripts.
 * For setting up connections (like Github or Google Drive) and giving apps
   access to their calls or their auth.
-* Fresh Breath itself is an MCP. Hook an agent up and build directly on it.
+* Fresh Breath itself is an MCP. Hook chat up and say: "Give me a project
+  tracker in Fresh Breath that uses my team's Google logins."
 
 **QUICK NOTE ON THAT:** *Personal* not *public*. Don't just host this on the
 Internet!!
@@ -17,6 +20,8 @@ task trackers, calendar tools - things that require some storage, some auth,
 some access. (My son recently made a tool for me to run a contest for friends
 over text message. I made an app to read online purchase receipts from my
 email to help me get a weekly summary. These apps sit side-by-side in Fresh Breath.)
+
+![Fresh Breath Illustration](docs/public/freshbreath-home.gif)
 
 I want these apps to be *together* and to share authentication and whatever
 integrations they need - oh, for me, another one was SSH access to other servers.
@@ -30,11 +35,12 @@ of people need this kind of thing!
 > ⌐■_■ **A UNIVERSAL ADAPTER**
 >
 > One way to think of Fresh Breath is as a universal adapter. I have an app that
-> tracks personal finance - it was written by setting up the app and publishing
-> it through MCP. The app is hosted on Fresh Breath so I can use through a
-> browser - or I have a Telegram bot that accesses it through an MCP - so I can
-> ask questions or get notified while I'm out. I can also send updates to YNAB,
-> which is set up as a service, since I still like to use it for the time being.
+> tracks personal finance - it was written by setting up the app and **publishing**
+> it through MCP. The app is **hosted** on Fresh Breath so I can use through a
+> browser - or I have a Telegram bot that can **call custom tools** like
+> `recent-transactions` - so I can ask questions or get notified while I'm out.
+> I can also send updates to YNAB, which is set up as **a service**, since I
+> still like to use it for the time being.
 
 If you find yourself writing lots of little apps that threaten to go beyond static
 HTML - they need basic auth, some integrations, some LLM calls, some file I/O -
@@ -54,6 +60,10 @@ not some shared account that you set up for them.
 In this way, you could host an app for the members of your workplace to use.
 It could be a dashboard showing Github and Linear activity. Your coworkers'
 creds are kept in their browser - no sessions are kept in Fresh Breath's database.
+
+Ok - those were just fun animations. Here's a real screenshot:
+
+![Fresh Breath Screenshot](docs/public/freshbreath-screenshot.png)
 
 ## Rundown of Features
 
