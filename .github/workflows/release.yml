@@ -57,12 +57,13 @@ jobs:
           # Cross-compiled on the Linux runner: Blacksmith has no Windows
           # arm64 image, and msys2's clangarm64 toolchain is arm64-native, so
           # it can't run on the x64 Windows image (the v0.10.1 release failed
-          # on exactly that). Ubuntu's aarch64 mingw-w64 cross gcc targets
-          # the same windows-gnu ABI — -mthreads included — and it's the CC
-          # that build:windows-arm64 in mise.toml always named anyway, so
-          # this is the build the task always described. NSIS is
-          # cross-platform, so the setup.exe builds here too. Everything on
-          # Blacksmith, no GitHub-hosted stragglers.
+          # on exactly that). llvm-mingw (pinned, checksum-verified below)
+          # targets the same windows-gnu ABI — -mthreads included — from
+          # Linux, and its aarch64-w64-mingw32-gcc alias is the CC that
+          # build:windows-arm64 in mise.toml always named, so this is the
+          # build the task always described. NSIS is cross-platform, so the
+          # setup.exe builds here too. Everything on Blacksmith, no
+          # GitHub-hosted stragglers.
           - os: blacksmith-2vcpu-ubuntu-2604
             goos: windows
             goarch: arm64
@@ -109,17 +110,27 @@ jobs:
           install: mingw-w64-x86_64-gcc
           path-type: inherit
 
-      # The Windows arm64 row runs on this Linux runner (see the matrix), so
-      # its toolchain is an apt install rather than an msys2 one: the aarch64
-      # mingw-w64 gcc targets the same windows-gnu ABI the msys2 clangarm64
-      # build used. nsis brings makensis for the setup.exe, which is a
-      # cross-platform compiler of an arch-agnostic installer; zip and unzip
-      # serve the packaging scripts like they do on the musl rows.
+      # The Windows arm64 row runs on this Linux runner (see the matrix).
+      # Ubuntu carries no aarch64 mingw-w64 target (i686/x86-64/ucrt64 only —
+      # apt's gcc-mingw-w64-aarch64 doesn't exist), so the cross toolchain
+      # is llvm-mingw: a pinned, checksum-verified Linux-hosted clang+lld
+      # targeting aarch64-windows-gnu. Its bin/ includes an
+      # aarch64-w64-mingw32-gcc alias, so matrix.cc and mise.toml's task CC
+      # work unchanged. nsis is apt's — makensis is cross-platform and the
+      # installer it compiles is arch-agnostic — and zip/unzip serve the
+      # packaging scripts like they do on the musl rows.
       - name: Install Windows cross toolchain (Linux host, Windows target)
         if: runner.os == 'Linux' && matrix.goos == 'windows'
         run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/llvm-mingw.tar.xz \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          echo "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b  /tmp/llvm-mingw.tar.xz" | sha256sum -c -
+          sudo mkdir -p /opt/llvm-mingw
+          sudo tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1
+          echo "/opt/llvm-mingw/bin" >> "$GITHUB_PATH"
           sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-aarch64 binutils-mingw-w64-aarch64 nsis zip unzip
+          sudo apt-get install -y nsis zip unzip
 
       - name: Install NSIS
         if: runner.os == 'Windows'
