@@ -61,6 +61,8 @@ In this way, you could host an app for the members of your workplace to use.
 It could be a dashboard showing Github and Linear activity. Your coworkers'
 creds are kept in their browser - no sessions are kept in Fresh Breath's database.
 
+Ok - those were just fun animations. Here's a real screenshot:
+
 ![Fresh Breath Screenshot](docs/public/freshbreath-screenshot.png)
 
 ## Rundown of Features
