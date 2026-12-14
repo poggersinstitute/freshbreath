@@ -54,7 +54,13 @@ jobs:
             label: windows-x64
             mise_task: build:windows
             mise_installer_task: build:windows-installer
-          - os: blacksmith-2vcpu-windows-2025
+          # windows-11-arm is GitHub-hosted, deliberately: Blacksmith has no
+          # Windows arm64 runners, and its x64 image can't run msys2's
+          # clangarm64 toolchain (arm64 PE binaries won't execute on x64
+          # Windows) — the v0.10.1 release failed on exactly that. Native
+          # arm64 is also the mise.toml doctrine for arm64: cross-toolchains
+          # are a scavenger hunt.
+          - os: windows-11-arm
             goos: windows
             goarch: arm64
             cc: clang
