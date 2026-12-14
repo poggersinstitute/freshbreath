@@ -46,10 +46,17 @@ jobs:
             label: macos-arm64
             mise_task: build:mac
             mise_installer_task: build:mac-installer
-          - os: blacksmith-2vcpu-windows-2025
+          # Cross-compiled on the Linux runner, like both Windows rows:
+          # the msvcrt flavor of llvm-mingw keeps msvcrt.dll in the import
+          # table, which is *more* compatible than what the Windows-runner
+          # build shipped — that one (msys2 MINGW64 + Go 1.27) imported
+          # api-ms-win-crt-* (UCRT, Win10+), making build.sh's 6.2 watermark
+          # a promise the binary couldn't keep. x86_64-w64-mingw32-gcc is
+          # also the CC mise.toml's build:windows always named.
+          - os: blacksmith-2vcpu-ubuntu-2604
             goos: windows
             goarch: amd64
-            cc: gcc
+            cc: x86_64-w64-mingw32-gcc
             ext: .zip
             label: windows-x64
             mise_task: build:windows
@@ -86,15 +93,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Windows runner prep, before mise-action: mise needs unzip to unpack
-      # its Windows archive, and choco zip serves build.sh's packaging step.
-      # (The Blacksmith x64 image already ships unzip; this is belt and
-      # braces. The arm64 row no longer passes through here — it runs on
-      # Linux and gets its toolchain from apt below.)
-      - name: Install zip & unzip
-        if: runner.os == 'Windows'
-        run: choco install zip unzip -y
-        shell: powershell
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: jdx/mise-action@v4
 
@@ -102,20 +103,18 @@ jobs:
         if: matrix.goos == 'linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
-      - name: Install MinGW (Windows x64 only)
-        if: runner.os == 'Windows' && matrix.goarch == 'amd64'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc
-          path-type: inherit
-
-      # The Windows arm64 row runs on this Linux runner (see the matrix).
-      # Ubuntu carries no aarch64 mingw-w64 target (i686/x86-64/ucrt64 only —
-      # apt's gcc-mingw-w64-aarch64 doesn't exist), so the cross toolchain
-      # is llvm-mingw: a pinned, checksum-verified Linux-hosted clang+lld
-      # targeting aarch64-windows-gnu. Its bin/ includes an
-      # aarch64-w64-mingw32-gcc alias, so matrix.cc and mise.toml's task CC
+      # Both Windows rows run on this Linux runner (see the matrix), so
+      # their toolchains are pinned downloads rather than msys2 installs.
+      # Ubuntu carries no mingw-w64 cross targets worth the name (its
+      # gcc-mingw-w64 family is i686/x86-64/ucrt64 only), so the cross
+      # toolchain is llvm-mingw: a Linux-hosted clang+lld targeting
+      # windows-gnu, one flavor per arch. The flavor matters more than it
+      # sounds: msvcrt (x64) keeps the import table on msvcrt.dll, which
+      # every Windows since 2000 ships — more honest to build.sh's 6.2 PE
+      # watermark than the msys2 build, which had quietly come to import
+      # UCRT api-sets. ucrt (arm64) matches what msys2's clangarm64
+      # produced, and arm64 hardware implies Win10+ anyway. Both tarballs
+      # include the -gcc aliases, so matrix.cc and mise.toml's task CCs
       # work unchanged. nsis is apt's — makensis is cross-platform and the
       # installer it compiles is arch-agnostic — and zip/unzip serve the
       # packaging scripts like they do on the musl rows.
@@ -123,29 +122,18 @@ jobs:
         if: runner.os == 'Linux' && matrix.goos == 'windows'
         run: |
           set -euo pipefail
+          case "${{ matrix.goarch }}" in
+            amd64) flavor=msvcrt; sha=f3dc5a5eae99d9f4db82caba3905ff2212e1d04d39f84a0c5ce0447608b20917 ;;
+            arm64) flavor=ucrt;    sha=a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b ;;
+          esac
           curl -fsSL -o /tmp/llvm-mingw.tar.xz \
-            "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz"
-          echo "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b  /tmp/llvm-mingw.tar.xz" | sha256sum -c -
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-${flavor}-ubuntu-22.04-x86_64.tar.xz"
+          echo "$sha  /tmp/llvm-mingw.tar.xz" | sha256sum -c -
           sudo mkdir -p /opt/llvm-mingw
           sudo tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1
           echo "/opt/llvm-mingw/bin" >> "$GITHUB_PATH"
           sudo apt-get update
           sudo apt-get install -y nsis zip unzip
-
-      - name: Install NSIS
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          choco install nsis -y
-          # Chocolatey doesn't reliably shim makensis.exe, so add its
-          # install dir to PATH for later steps ourselves. NSIS's own
-          # installer is a 32-bit app and defaults to Program Files (x86)
-          # on both x64 and arm64 Windows, but check both to be safe.
-          foreach ($dir in @("${env:ProgramFiles(x86)}\NSIS", "$env:ProgramFiles\NSIS")) {
-            if (Test-Path $dir) {
-              Add-Content -Path $env:GITHUB_PATH -Value $dir
-            }
-          }
 
       - name: Build & package
         shell: bash
