@@ -82,6 +82,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      # This must precede mise-action: the GitHub windows-11-arm image has
+      # no unzip, and mise-action needs it to unpack mise's Windows archive
+      # (v0.10.1's dispatch smoke test died on exactly that). The Blacksmith
+      # x64 image ships unzip, so this is a no-op there in practice, but both
+      # rows keep it so mise never depends on what the image happens to pack.
+      - name: Install zip & unzip
+        if: matrix.goos == 'windows'
+        run: choco install zip unzip -y
+        shell: powershell
+
       - uses: jdx/mise-action@v4
 
       - name: Install musl toolchain (Linux)
@@ -126,11 +136,6 @@ jobs:
         if: matrix.goos == 'windows' && matrix.goarch == 'arm64'
         shell: bash
         run: echo "${{ steps.msys2-arm64.outputs.msys2-location }}/clangarm64/bin" >> "$GITHUB_PATH"
-
-      - name: Install zip & unzip
-        if: matrix.goos == 'windows'
-        run: choco install zip unzip -y
-        shell: powershell
 
       - name: Install NSIS
         if: matrix.goos == 'windows'
