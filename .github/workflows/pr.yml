@@ -37,14 +37,24 @@ jobs:
       - uses: useblacksmith/checkout@v1
       - uses: jdx/mise-action@v4
 
+      # The key is unique per job per run, so every stage *saves* what it
+      # compiled: an exact-key hit makes actions/cache skip the save, so a
+      # shared key would freeze the cache at whatever the first job built
+      # and recompile every test and e2e binary from scratch, every run.
+      # restore-keys walks the prefix chain and takes the most recent match,
+      # so each stage inherits the warmest state: build's objects for test,
+      # test's for e2e, and — between back-to-back runs on a PR — the last
+      # run's e2e state for everything.
       - name: Cache Go modules & build cache
         uses: actions/cache@v4
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-${{ runner.os }}-
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
 
       - name: mise build
         run: mise run build
@@ -61,16 +71,20 @@ jobs:
       - uses: useblacksmith/checkout@v1
       - uses: jdx/mise-action@v4
 
-      # Serial execution reuses the build job's warmed cache rather than
-      # three jobs racing to populate it in parallel.
+      # Serial execution reuses the previous stage's warmed state rather
+      # than three jobs racing to populate it in parallel; the per-job run
+      # key (see build) is what lets each stage add its own compilation to
+      # the cache instead of exact-hitting an entry it can't extend.
       - name: Cache Go modules & build cache
         uses: actions/cache@v4
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-${{ runner.os }}-
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
 
       - name: mise test
         run: mise run test
@@ -99,10 +113,12 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-${{ runner.os }}-
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
 
-      # The e2e harness drives headless Chromium and honours FRBR_E2E_CHROME
+      # The e2e harness drives headless Chromium
       # (falling back to a PATH search when blank). ubuntu-latest ships
       # Google Chrome; pin the path so a missing browser fails loudly here,
       # not somewhere deep inside the test.
