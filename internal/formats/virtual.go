@@ -1139,6 +1139,14 @@ func encodeValue(val interface{}, mode ResolveMode, name string, rawPathNames ma
 	if val == nil {
 		return ""
 	}
+	// A to_path value carries its own opt-out: the mark rides with the
+	// value, so it substitutes raw where no name was declared (an
+	// assigned var, a scope field, a computed path).
+	if mode == resolvePathEscaped {
+		if p, ok := pathValueOf(val); ok {
+			return p
+		}
+	}
 	// A variable declared `is path` carries whole path segments: its
 	// slashes are structure, so it substitutes raw even in an escaped path.
 	if mode == resolvePathEscaped && rawPathNames[name] {
@@ -1156,11 +1164,34 @@ func encodeValue(val interface{}, mode ResolveMode, name string, rawPathNames ma
 	}
 }
 
+// pathTag is the key of a to_path value's wrapper: to_path(x) builds
+// {"$path": "<x as text>"}. The wrapper is an ordinary jq object — it flows
+// through pipelines, bodies and JSON round-trips (suspension storage
+// included) without surprises, where a custom Go type would panic gojq's
+// encoder the moment a builtin encoded it. Resolution unwraps it: raw in
+// a URL path, escaped in a query, plain text in headers and SQL binds.
+const pathTag = "$path"
+
+// pathValueOf unwraps a to_path value, reporting whether the value is one.
+func pathValueOf(val interface{}) (string, bool) {
+	m, ok := val.(map[string]interface{})
+	if !ok || len(m) != 1 {
+		return "", false
+	}
+	s, ok := m[pathTag].(string)
+	return s, ok
+}
+
 // valueText renders a variable's value as text for a URL or header. Floats
 // never go scientific (1000000, not 1e+06), objects become JSON, and arrays
 // are comma-joined (ids=1,2,3), with any object elements as JSON. A tool that
 // wants a JSON array builds it with jq first: `$q = ($ids | tojson)`.
 func valueText(val interface{}) string {
+	// A to_path value renders as the path it wraps; encodeValue still
+	// decides raw vs escaped by position.
+	if p, ok := pathValueOf(val); ok {
+		return p
+	}
 	switch v := val.(type) {
 	case nil:
 		return ""
@@ -1194,6 +1225,10 @@ func valueText(val interface{}) string {
 func sqlBindValue(val interface{}) interface{} {
 	switch v := val.(type) {
 	case map[string]interface{}:
+		if p, ok := pathValueOf(v); ok {
+			// A to_path value bound in SQL is just the string.
+			return p
+		}
 		if _, isBlob := v["$blob"].(string); isBlob && len(v) == 1 {
 			return v
 		}
@@ -1210,8 +1245,8 @@ func sqlBindValue(val interface{}) interface{} {
 // ── Expression Evaluation (jq) ──────────────────────────────────────────
 // Assignments, assertions, mutations, shaping and request bodies are all
 // jq expressions evaluated by jqRun (see jq.go) against the current scope
-// (".") with the $-variable set from buildJQVars. url(), assert() and
-// decrypt() are registered as jq functions so they compose in
+// (".") with the $-variable set from buildJQVars. url(), to_path(), assert()
+// and decrypt() are registered as jq functions so they compose in
 // pipelines. There is no hand-rolled evaluator here.
 
 // jqEval binds the per-run state a jq expression needs: the caller args
@@ -1446,7 +1481,13 @@ func ExecuteVirtualTool(httpClient *http.Client, tools []VirtualTool, toolName s
 	if rs != nil && rs.ToolName != "" && !strings.EqualFold(rs.ToolName, tool.Name) {
 		return nil, fmt.Errorf("resume state is for tool %q, not %q", rs.ToolName, toolName)
 	}
-	return runVirtualTool(tool, httpClient, args, auth, sqlRunner, hooks, rs)
+	result, err := runVirtualTool(tool, httpClient, args, auth, sqlRunner, hooks, rs)
+	if err != nil {
+		return nil, err
+	}
+	// A to_path value that rode into the result comes back as the plain
+	// string it wraps — the mark is for URL templates, not for callers.
+	return unwrapPaths(result), nil
 }
 
 // relativeURL reports whether a step's URL template is a path on this
@@ -2010,6 +2051,29 @@ func copyMap(m map[string]interface{}) map[string]interface{} {
 		out[k] = v
 	}
 	return out
+}
+
+// unwrapPaths deep-walks a tool result restoring to_path values to the
+// plain strings they wrap: the mark exists for URL templates, and callers
+// asked for data, not bookkeeping.
+func unwrapPaths(v interface{}) interface{} {
+	switch x := v.(type) {
+	case map[string]interface{}:
+		if p, ok := pathValueOf(x); ok {
+			return p
+		}
+		for k, e := range x {
+			x[k] = unwrapPaths(e)
+		}
+		return x
+	case []interface{}:
+		for i, e := range x {
+			x[i] = unwrapPaths(e)
+		}
+		return x
+	default:
+		return v
+	}
 }
 
 // scopeMap normalizes a jq result into a map[string]interface{} for storage

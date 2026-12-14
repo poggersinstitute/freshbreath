@@ -2,7 +2,7 @@
 
 $site = url($url)
 $hostname = $site.host
-$pathname = $site.path
+$pathname = to_path($site.path)
 GET https://graph.microsoft.com/v1.0/sites/$hostname:$pathname
 Authorization: Bearer $token
 
