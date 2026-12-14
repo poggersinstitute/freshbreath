@@ -68,8 +68,8 @@ func TestParseSharepoint(t *testing.T) {
 	if step.Pre[2].Assign == nil || *step.Pre[2].Assign != "pathname" {
 		t.Errorf("pre[2] var = %v, want pathname", step.Pre[2].Assign)
 	}
-	if step.Pre[2].Expr != "$site.path" {
-		t.Errorf("pre[2] expr = %q, want $site.path", step.Pre[2].Expr)
+	if step.Pre[2].Expr != "to_path($site.path)" {
+		t.Errorf("pre[2] expr = %q, want to_path($site.path)", step.Pre[2].Expr)
 	}
 
 	if step.Method != "GET" {
@@ -590,6 +590,48 @@ func TestResolveURLNoQuery(t *testing.T) {
 	}
 }
 
+func TestResolveURLToPathValue(t *testing.T) {
+	// to_path marks the VALUE: raw in a URL path with no declaration
+	// anywhere, escaped in the query, plain in a header.
+	wrapped := map[string]interface{}{pathTag: "/sites/My Site"}
+	lookup := map[string]interface{}{"p": wrapped}
+
+	result, err := resolveTemplate(
+		"https://graph.microsoft.com/v1.0/sites/root$p",
+		lookup, ResolveURL, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != "https://graph.microsoft.com/v1.0/sites/root/sites/My Site" {
+		t.Errorf("path result = %q", result)
+	}
+
+	// Query-string values are always escaped — the mark changes nothing
+	// there, same as `is path`.
+	result, err = resolveTemplate(
+		"https://graph.microsoft.com/v1.0/root$p?next=$p",
+		lookup, ResolveURL, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != "https://graph.microsoft.com/v1.0/root/sites/My Site?next=%2Fsites%2FMy+Site" {
+		t.Errorf("query result = %q", result)
+	}
+
+	result, err = resolveTemplate(
+		"X-Path: $p",
+		lookup, ResolveHeader, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != "X-Path: /sites/My Site" {
+		t.Errorf("header result = %q", result)
+	}
+}
+
 func TestResolveHeaderToken(t *testing.T) {
 	lookup := map[string]interface{}{"token": "my-secret-token"}
 	result, err := resolveTemplate(
@@ -862,6 +904,99 @@ assert(url(.nextLink).host == "graph.microsoft.com"; "Invalid nextLink host")
 	}
 	if !strings.Contains(err.Error(), "Invalid nextLink host") {
 		t.Errorf("error = %v", err)
+	}
+}
+
+func TestExecuteVirtualToolToPath(t *testing.T) {
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// EscapedPath, not Path: the server decodes %2F back to /, so the
+		// raw vs escaped distinction only lives in the wire form.
+		gotPath = r.URL.EscapedPath()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/site" {
+			fmt.Fprintln(w, `{"sitePath": "/sites/My Site"}`)
+			return
+		}
+		fmt.Fprintln(w, `{}`)
+	}))
+	defer srv.Close()
+
+	// A path built from a response goes through to_path: raw in the URL,
+	// and back out of the result as the plain string it wraps.
+	tools, err := ParseVirtualFile([]byte(fmt.Sprintf(`[get-site]
+GET %s/api/site
+HTTP 200
+$site_path = .sitePath
+$pathname = to_path($site_path)
+
+GET %s/api/root$pathname
+HTTP 200
+{"link": $pathname}
+`, srv.URL, srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := ExecuteVirtualTool(http.DefaultClient, tools, "get-site",
+		map[string]interface{}{}, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/root/sites/My%20Site" {
+		t.Errorf("path = %q, want /api/root/sites/My%%20Site (slashes raw)", gotPath)
+	}
+	m := result.(map[string]interface{})
+	if s, ok := m["link"].(string); !ok || s != "/sites/My Site" {
+		t.Errorf("link = %#v, want the unwrapped plain string", m["link"])
+	}
+
+	// Without to_path, the same value is a single segment: percent-escaped.
+	tools, err = ParseVirtualFile([]byte(fmt.Sprintf(`[get-site-plain]
+GET %s/api/site
+HTTP 200
+$pathname = .sitePath
+
+GET %s/api/root$pathname
+HTTP 200
+`, srv.URL, srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "get-site-plain",
+		map[string]interface{}{}, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/root%2Fsites%2FMy%20Site" {
+		t.Errorf("plain path = %q, want it percent-escaped without to_path", gotPath)
+	}
+}
+
+func TestExecuteSQLStepBindsToPathAsString(t *testing.T) {
+	// A to_path value bound in SQL is just the string — the mark is for
+	// URL templates, and a JSON blob would break the query silently.
+	var gotParams map[string]interface{}
+	runner := func(sqlText string, params map[string]interface{}) (map[string]interface{}, error) {
+		gotParams = params
+		return map[string]interface{}{"rows": []interface{}{}}, nil
+	}
+	tools, err := ParseVirtualFile([]byte(`[q]
+$p = to_path("/sites/My Site")
+
+SELECT * FROM sites WHERE path = $p
+
+{"count": (.rows | length)}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "q", nil, VirtualAuth{}, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotParams["p"] != "/sites/My Site" {
+		t.Errorf("params = %#v, want p bound as the plain string", gotParams)
 	}
 }
 

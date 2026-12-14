@@ -17,8 +17,8 @@ import (
 // Reads, mutations, assertions, shaping and request bodies are all jq
 // expressions. jqRun evaluates one against a scope (jq's ".") with a set
 // of $-variables (caller args + assigned vars + token built-ins). url(),
-// assert() and decrypt() are registered as jq functions so they compose
-// in pipelines like any builtin.
+// to_path(), assert() and decrypt() are registered as jq functions so they
+// compose in pipelines like any builtin.
 //
 // We parse and compile per call rather than caching compiled codes: decrypt
 // needs the per-call service secret key (VirtualHooks), which is a runtime
@@ -55,6 +55,7 @@ func jqRun(query string, scope any, vars *jqVars, hooks *VirtualHooks) (any, err
 	code, err := gojq.Compile(q,
 		gojq.WithVariables(vars.names),
 		gojq.WithFunction("url", 1, 1, jqURL),
+		gojq.WithFunction("to_path", 1, 1, jqToPath),
 		gojq.WithFunction("assert", 1, 2, jqAssert),
 		gojq.WithFunction("decrypt", 1, 1, func(v any, args []any) any {
 			return jqDecrypt(hooks, args)
@@ -170,6 +171,16 @@ func jqURL(v any, args []any) any {
 		}
 	}
 	return obj
+}
+
+// jqToPath is to_path(<value>): a value whose slashes are structure, not
+// content — the runtime counterpart of `$name is path` for values a script
+// builds itself (assigned variables, fields read off a response), where no
+// declaration exists to carry the mark. The wrapper (see pathTag) is an
+// ordinary jq object, so the value keeps composing in pipelines; URL
+// resolution unwraps it — raw in paths, escaped in queries.
+func jqToPath(v any, args []any) any {
+	return map[string]any{pathTag: valueText(args[0])}
 }
 
 // jqAssert is assert(cond; msg). It returns its input unchanged on
