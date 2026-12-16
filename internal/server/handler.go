@@ -1650,11 +1650,12 @@ func (s *Server) loadTasksForService(svc *db.Service) ([]formats.Task, error) {
 // type, whether the caller must supply it, and — for enums — the allowed
 // values.
 type serviceToolArg struct {
-	Name     string   `json:"name"`
-	Type     string   `json:"type"`
-	Required bool     `json:"required"`
-	Format   string   `json:"format,omitempty"` // email/uri/date/date-time
-	Values   []string `json:"values,omitempty"` // enum choices
+	Name     string      `json:"name"`
+	Type     string      `json:"type"`
+	Required bool        `json:"required"`
+	Format   string      `json:"format,omitempty"`  // email/uri/date/date-time
+	Values   []string    `json:"values,omitempty"`  // enum choices
+	Default  interface{} `json:"default,omitempty"` // declared `= <literal>` default
 }
 
 // serviceToolSummary is a lightweight, safe-to-expose view of a task or
@@ -1709,6 +1710,7 @@ func (s *Server) loadServiceToolSummaries(svc *db.Service) ([]serviceToolSummary
 					Required: !p.Optional,
 					Format:   p.Format,
 					Values:   p.Values,
+					Default:  p.Default,
 				}
 			}
 			out[i] = serviceToolSummary{Name: t.Name, Description: t.Description, AppOnly: t.AppOnly, Args: args}

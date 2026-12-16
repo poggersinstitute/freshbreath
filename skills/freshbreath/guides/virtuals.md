@@ -60,8 +60,10 @@ Aside from the request and response layouts, tool scripts can also include:
   non-comment line. Use them to wrap a long description.
 - Type annotations: Lines starting with `$arg is type` indicate that the argument
   is expected to be of a certain type (string, object, number, boolean, array,
-  encrypted, or path — a string that substitutes whole into a URL path)
-  and whether it is optional with a question mark (`number?`).
+  encrypted, or path — a string that substitutes whole into a URL path),
+  whether it is optional with a question mark (`number?`), and an optional
+  default with `= <value>` (`$limit is number = 10` — a default makes the
+  argument optional too).
 - Assignments: Lines starting with `$var = <jq>` assign a jq expression's
   result to a `$var` (visible to the rest of the tool). The expression is jq:
   `.displayName`, `.rows | map(.id)`, `url($url).host`, `42`, `"literal"`.
@@ -274,6 +276,26 @@ $offset, $count is number?
 ```
 
 This declares two optional numerical arguments for the tool.
+
+An argument can carry a **default** with `= <value>` after the type — and
+a default makes it optional on its own, so the `?` is only needed for
+optionals without one:
+
+```
+$limit is number = 10
+$status is "todo" | "done" = "todo"
+$when is date? = "2026-01-01"
+```
+
+A default fills in only when the caller *omitted* the argument — an
+explicit value (an empty string included) is never overridden. It flows
+everywhere the caller's value would: jq expressions, URL templates (the
+`limit=10` pair appears, instead of the empty pair being dropped), and SQL
+binds (instead of `NULL`). The default is checked against its own type — and
+its own enum — at load time, and it rides the tool's input schema as
+`default`, so host form UIs prefill it. Defaults are scalars: a number,
+`true`/`false`, or a quoted string (an enum default picks one of its own
+values).
 
 You can also define enums - a limited selection of possible strings that work
 for that variable.
@@ -575,9 +597,11 @@ SELECT * FROM notes
 (The `{"$blob": "<base64>"}` wrapper is the exception: it still binds as
 bytes.)
 
-As for `?`-annotated optional parameters, any omitted bind as `NULL`,
-while an explicit empty string stays `""` — the difference between "not
-given" and "given as nothing" survives the trip to the database.
+As for optional parameters — `?`-annotated or default-carrying — one the
+caller omits binds as `NULL` unless it declares a default (`is number = 10`),
+in which case the default binds like a caller value. An explicit empty string
+stays `""` — the difference between "not given" and "given as nothing"
+survives the trip to the database.
 
 ### Working with the result
 

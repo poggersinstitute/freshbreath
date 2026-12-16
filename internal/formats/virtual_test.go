@@ -1059,6 +1059,168 @@ HTTP 200
 	}
 }
 
+func TestToolParamDefaults(t *testing.T) {
+	// `= <literal>` declares a default; it makes the parameter optional on
+	// its own — `?` is only needed for optionals without one.
+	tools, err := ParseVirtualFile([]byte(`[list] List items.
+$limit is number = 10
+$flag is boolean = true
+$status is "todo" | "done"? = "todo"
+$when is date? = "2026-01-01"
+$tag, $note is string = "hi"
+GET https://api.example.com/items?limit=$limit&flag=$flag&status=$status&when=$when&tag=$tag&note=$note
+
+HTTP 200
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]ToolParam{}
+	for _, p := range tools[0].Params {
+		params[p.Name] = p
+	}
+	want := map[string]struct {
+		opt bool
+		def interface{}
+	}{
+		"limit":  {true, float64(10)},
+		"flag":   {true, true},
+		"status": {true, "todo"},
+		"when":   {true, "2026-01-01"},
+		"tag":    {true, "hi"},
+		"note":   {true, "hi"},
+	}
+	if len(params) != len(want) {
+		t.Fatalf("params = %v, want exactly %v", params, want)
+	}
+	for name, w := range want {
+		p, ok := params[name]
+		if !ok {
+			t.Fatalf("param %q missing", name)
+		}
+		if !p.Optional {
+			t.Errorf("%s: Optional = false, a default implies optional", name)
+		}
+		if p.Default != w.def {
+			t.Errorf("%s: Default = %#v, want %#v", name, p.Default, w.def)
+		}
+	}
+	if got := params["status"].Values; len(got) != 2 || got[0] != "todo" || got[1] != "done" {
+		t.Errorf("status values = %v, enum intact", got)
+	}
+	if params["when"].Format != "date" {
+		t.Errorf("when format = %q, want date", params["when"].Format)
+	}
+}
+
+func TestToolParamDefaultErrors(t *testing.T) {
+	// A default is checked against its own type — and its own enum — at
+	// load time, so a bad one can never reach a call.
+	bad := []struct {
+		line, want string
+	}{
+		{`$x is number = "ten"`, "not a number"},
+		{`$x is boolean = "yes"`, "not a boolean"},
+		{`$x is string = bare`, "must be a quoted string"},
+		{`$x is object = {}`, "can't carry a default"},
+		{`$x is array = []`, "can't carry a default"},
+		{`$x is encrypted = "secret"`, "can't carry a default"},
+		{`$x is "a" | "b" = "c"`, "not one of the declared values"},
+	}
+	for _, tc := range bad {
+		_, err := ParseVirtualFile([]byte(fmt.Sprintf(`[q]
+%s
+GET https://x.example/$x
+
+HTTP 200
+`, tc.line)))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error = %v, want %q", tc.line, err, tc.want)
+		}
+	}
+
+	// FORM fields don't take defaults — they're tool-argument syntax.
+	_, err := ParseVirtualFile([]byte(`[q]
+FORM Hello
+  $name is string = "you"
+
+HTTP 200
+`))
+	if err == nil || !strings.Contains(err.Error(), "tool-argument syntax") {
+		t.Errorf("form default: error = %v, want the tool-argument-syntax rejection", err)
+	}
+}
+
+func TestExecuteOptionalDefault(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, `{}`)
+	}))
+	defer srv.Close()
+
+	tools, err := ParseVirtualFile([]byte(fmt.Sprintf(`[list] List items.
+$limit is number = 10
+GET %s/items?limit=$limit
+
+HTTP 200
+{"echo": $limit}
+`, srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Omitted: the default fills every position — the query pair appears
+	// with its value (not dropped, not empty), and jq sees the number.
+	result, err := ExecuteVirtualTool(http.DefaultClient, tools, "list", nil, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "limit=10" {
+		t.Errorf("query = %q, want limit=10", gotQuery)
+	}
+	if m := result.(map[string]interface{}); m["echo"] != float64(10) {
+		t.Errorf("echo = %v, want 10", m["echo"])
+	}
+
+	// Explicit: never overridden — not even by an empty string.
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "list",
+		map[string]interface{}{"limit": 25}, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "limit=25" {
+		t.Errorf("query = %q, want limit=25", gotQuery)
+	}
+}
+
+func TestExecuteSQLBindsDefault(t *testing.T) {
+	// A default binds like a caller value: boolean false, not NULL — the
+	// `?`-omitted placeholder would have bound NULL.
+	var gotParams map[string]interface{}
+	runner := func(sqlText string, params map[string]interface{}) (map[string]interface{}, error) {
+		gotParams = params
+		return map[string]interface{}{"rows": []interface{}{}}, nil
+	}
+	tools, err := ParseVirtualFile([]byte(`[q] Count open tasks.
+$done is boolean = false
+SELECT count(*) FROM tasks WHERE done = $done
+
+{"count": (.rows | length)}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "q", nil, VirtualAuth{}, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := gotParams["done"].(bool); !ok || got {
+		t.Errorf("params = %#v, want done bound as false", gotParams)
+	}
+}
+
 func TestParseBodyIsJQ(t *testing.T) {
 	// A request body is a jq expression whose result is sent. A string
 	// result goes verbatim as bytes; anything else is JSON-encoded. The

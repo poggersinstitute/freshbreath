@@ -65,9 +65,10 @@ var stringFormats = map[ParamType]string{
 type ToolParam struct {
 	Name     string
 	Type     ParamType
-	Format   string   // JSON Schema format for the *-typed string params
-	Optional bool     // from a `?` annotation; parameters are required by default
-	Values   []string // declared enum values; non-nil when the param is an enum
+	Format   string      // JSON Schema format for the *-typed string params
+	Optional bool        // from a `?` annotation or a declared default; parameters are required by default
+	Values   []string    // declared enum values; non-nil when the param is an enum
+	Default  interface{} // parsed from `= <literal>`; nil when the param has none
 }
 
 // VirtualTool defines a single tool in a virtual service description.
@@ -85,7 +86,8 @@ type typeAnnotation struct {
 	typ      ParamType
 	format   string // "email"/"uri"/... for the format-typed string params
 	optional bool
-	values   []string // non-nil for enum annotations: $x is "a" | "b"
+	values   []string    // non-nil for enum annotations: $x is "a" | "b"
+	def      interface{} // parsed `= <literal>` default; nil when absent
 }
 
 // FormField is one input of a FORM elicitation step. Fields use the same
@@ -245,7 +247,7 @@ func ParseVirtualFile(data []byte) ([]VirtualTool, error) {
 //   - Explicit type annotations (e.g. "$fields is object") override inference.
 //   - All other parameters default to "string".
 var typeAnnotationRe = regexp.MustCompile(
-	`^\$([a-zA-Z_]\w*(?:\s*,\s*\$[a-zA-Z_]\w*)*)\s+is\s+(string|object|number|boolean|array|encrypted|email|uri|date-time|date|path)(\?)?$`)
+	`^\$([a-zA-Z_]\w*(?:\s*,\s*\$[a-zA-Z_]\w*)*)\s+is\s+(string|object|number|boolean|array|encrypted|email|uri|date-time|date|path)(\?)?(?:\s*=\s*(.*))?$`)
 
 // enumAnnotationRe matches an enum declaration: "$name is "a" | 'b' | ..." with
 // an optional trailing `?`. The values are quote-delimited (double or single,
@@ -255,7 +257,7 @@ var typeAnnotationRe = regexp.MustCompile(
 // quoted value, so this regex is disjoint from typeAnnotationRe (which
 // requires a bare type word there) — a line can match at most one.
 var enumAnnotationRe = regexp.MustCompile(
-	`^\$([a-zA-Z_]\w*(?:\s*,\s*\$[a-zA-Z_]\w*)*)\s+is\s+((?:"[^"]*"|'[^']*')(?:\s*\|\s*(?:"[^"]*"|'[^']*'))*)(\?)?$`)
+	`^\$([a-zA-Z_]\w*(?:\s*,\s*\$[a-zA-Z_]\w*)*)\s+is\s+((?:"[^"]*"|'[^']*')(?:\s*\|\s*(?:"[^"]*"|'[^']*'))*)(\?)?(?:\s*=\s*(.*))?$`)
 
 // enumValueRe finds one quoted token (double- or single-quoted) in an enum
 // body. Used after enumAnnotationRe has already validated the overall
@@ -336,9 +338,12 @@ func toolParams(tool VirtualTool) []ToolParam {
 
 	// Apply explicit type annotations. The `?` binds to the declaration,
 	// so "$host, $search is string?" makes both optional; mixed optionality
-	// is two lines.
+	// is two lines. A `= <default>` binds to the declaration too and makes
+	// the names optional on its own — "= 10" carries the optionality so
+	// "$limit is number = 10" needs no `?`.
 	optional := map[string]bool{}
 	enumValues := map[string][]string{}
+	defaults := map[string]interface{}{}
 	for _, ann := range tool.typeAnnotations {
 		for _, name := range ann.names {
 			if _, ok := seen[name]; ok {
@@ -352,6 +357,10 @@ func toolParams(tool VirtualTool) []ToolParam {
 				if ann.values != nil {
 					enumValues[name] = ann.values
 				}
+				if ann.def != nil {
+					defaults[name] = ann.def
+					optional[name] = true
+				}
 			}
 		}
 	}
@@ -362,7 +371,7 @@ func toolParams(tool VirtualTool) []ToolParam {
 		if pt, ok := types[name]; ok {
 			t = pt
 		}
-		params = append(params, ToolParam{Name: name, Type: t, Format: formats[name], Optional: optional[name], Values: enumValues[name]})
+		params = append(params, ToolParam{Name: name, Type: t, Format: formats[name], Optional: optional[name], Values: enumValues[name], Default: defaults[name]})
 	}
 	sort.Slice(params, func(i, j int) bool { return params[i].Name < params[j].Name })
 	return params
@@ -449,7 +458,9 @@ func parseVirtualToolBody(tool *VirtualTool, lines []string) error {
 				}
 				step.Pre = append(step.Pre, VirtualStmt{Watch: true, Expr: expr})
 				i = k
-			} else if ann, k, ok := parseAnnotationLines(lines, i); ok {
+			} else if ann, k, ok, aerr := parseAnnotationLines(lines, i); aerr != nil {
+				return aerr
+			} else if ok {
 				tool.typeAnnotations = append(tool.typeAnnotations, ann)
 				i = k
 			} else if ok, form := tryParseForm(line); ok {
@@ -777,15 +788,33 @@ func rejectReservedParams(tool VirtualTool) error {
 }
 
 // parseAnnotation parses one "$names is spec" line — a type annotation or an
-// enum declaration — into a typeAnnotation. Returns ok=false when the line
-// isn't an annotation.
-func parseAnnotation(line string) (typeAnnotation, bool) {
+// enum declaration — into a typeAnnotation. The spec may end with `= <literal>`,
+// the parameter's default: a number, true/false, or a quoted string (for an
+// enum, one of its own values), checked against the declared type here at
+// load time. Returns ok=false, with no error, when the line isn't an
+// annotation at all.
+func parseAnnotation(line string) (typeAnnotation, bool, error) {
 	if m := enumAnnotationRe.FindStringSubmatch(line); m != nil {
 		var names []string
 		for _, part := range strings.Split(m[1], ",") {
 			names = append(names, strings.TrimPrefix(strings.TrimSpace(part), "$"))
 		}
-		return typeAnnotation{names: names, typ: ParamString, optional: m[3] == "?", values: parseEnumValues(m[2])}, true
+		ann := typeAnnotation{names: names, typ: ParamString, optional: m[3] == "?", values: parseEnumValues(m[2])}
+		if m[4] != "" {
+			lit := m[4]
+			if len(lit) < 2 || lit[0] != lit[len(lit)-1] || (lit[0] != '"' && lit[0] != '\'') {
+				return typeAnnotation{}, false, fmt.Errorf("annotation %q: an enum default must be a quoted value, got %s", line, lit)
+			}
+			d := lit[1 : len(lit)-1]
+			for _, v := range ann.values {
+				if v == d {
+					ann.def = d
+					return ann, true, nil
+				}
+			}
+			return typeAnnotation{}, false, fmt.Errorf("annotation %q: default %s is not one of the declared values", line, lit)
+		}
+		return ann, true, nil
 	}
 	if m := typeAnnotationRe.FindStringSubmatch(line); m != nil {
 		var names []string
@@ -799,25 +828,68 @@ func parseAnnotation(line string) (typeAnnotation, bool) {
 		} else {
 			ann.typ = ParamType(m[2])
 		}
-		return ann, true
+		if m[4] != "" {
+			d, err := scalarDefault(ann.typ, m[4])
+			if err != nil {
+				return typeAnnotation{}, false, fmt.Errorf("annotation %q: %w", line, err)
+			}
+			ann.def = d
+		}
+		return ann, true, nil
 	}
-	return typeAnnotation{}, false
+	return typeAnnotation{}, false, nil
+}
+
+// scalarDefault parses an annotation's `= <literal>` default against its
+// declared type. Defaults are scalars only: a number, true/false, or a
+// quoted string — object, array and encrypted parameters carry none (an
+// encrypted default would bake a plaintext secret into the file).
+func scalarDefault(typ ParamType, lit string) (interface{}, error) {
+	switch typ {
+	case ParamNumber:
+		n, err := strconv.ParseFloat(lit, 64)
+		if err != nil {
+			return nil, fmt.Errorf("default %s is not a number", lit)
+		}
+		return n, nil
+	case ParamBool:
+		switch lit {
+		case "true":
+			return true, nil
+		case "false":
+			return false, nil
+		}
+		return nil, fmt.Errorf("default %s is not a boolean", lit)
+	case ParamObject, ParamArray, ParamEncrypted:
+		return nil, fmt.Errorf("%s parameters can't carry a default", typ)
+	default:
+		// string, its formats, and path: a quoted string, unquoted as-is
+		// (no escapes, consistent with enum values).
+		if len(lit) >= 2 && (lit[0] == '"' || lit[0] == '\'') && lit[len(lit)-1] == lit[0] {
+			return lit[1 : len(lit)-1], nil
+		}
+		return nil, fmt.Errorf("a %s default must be a quoted string, got %s", typ, lit)
+	}
 }
 
 // parseAnnotationLines parses an annotation starting at lines[start],
 // joining any indented continuation lines with spaces first, so a long enum
 // can be laid out one value per line. Returns the index of the last line
 // consumed. A line that isn't an annotation (even joined) consumes nothing.
-func parseAnnotationLines(lines []string, start int) (typeAnnotation, int, bool) {
+func parseAnnotationLines(lines []string, start int) (typeAnnotation, int, bool, error) {
 	line := strings.TrimSpace(lines[start])
-	if !strings.HasPrefix(line, "$") || strings.Contains(line, " = ") {
-		return typeAnnotation{}, start, false
+	if !strings.HasPrefix(line, "$") {
+		return typeAnnotation{}, start, false, nil
 	}
 	more, k := continuationLines(lines, start)
-	if ann, ok := parseAnnotation(strings.Join(append([]string{line}, more...), " ")); ok {
-		return ann, k, true
+	ann, ok, err := parseAnnotation(strings.Join(append([]string{line}, more...), " "))
+	if err != nil {
+		return typeAnnotation{}, start, false, err
 	}
-	return typeAnnotation{}, start, false
+	if !ok {
+		return typeAnnotation{}, start, false, nil
+	}
+	return ann, k, true, nil
 }
 
 // parseFormField parses one FORM field declaration. Fields reuse the tool
@@ -826,12 +898,18 @@ func parseAnnotationLines(lines []string, start int) (typeAnnotation, int, bool)
 // arrays exist in the MCP form subset only for multi-select enums, which the
 // single-field annotation can't express.
 func parseFormField(line string) (FormField, error) {
-	ann, ok := parseAnnotation(line)
+	ann, ok, err := parseAnnotation(line)
+	if err != nil {
+		return FormField{}, err
+	}
 	if !ok {
 		return FormField{}, fmt.Errorf("invalid FORM field %q: expected an annotation like $name is string", line)
 	}
 	if len(ann.names) != 1 {
 		return FormField{}, fmt.Errorf("FORM fields are declared one per line: %q", line)
+	}
+	if ann.def != nil {
+		return FormField{}, fmt.Errorf("FORM field $%s: a `= <default>` is tool-argument syntax; use an optional field (\"?\") instead", ann.names[0])
 	}
 	if ann.typ == ParamObject || ann.typ == ParamArray || ann.typ == ParamEncrypted || ann.typ == ParamPath {
 		return FormField{}, fmt.Errorf("FORM field $%s: %s fields are not supported (forms take string, number, boolean, enum, or a formatted string)", ann.names[0], ann.typ)
@@ -1597,15 +1675,24 @@ func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]
 	// and their empty query pairs are dropped from resolved URLs: an
 	// optional filter the caller passed on should vanish from the query,
 	// not ride along as `state=`. In SQL steps the same omission binds as
-	// NULL — the honest value for "not given" in a database.
+	// NULL — the honest value for "not given" in a database. A declared
+	// default (`$limit is number = 10`) fills the slot instead, in every
+	// position the caller's value would reach; an explicit value — empty
+	// string included — is never overridden.
 	optionalNames := make(map[string]bool)
 	omittedOptionals := make(map[string]bool)
 	for _, p := range tool.Params {
-		if p.Optional {
-			optionalNames[p.Name] = true
-			if _, ok := args[p.Name]; !ok {
-				omittedOptionals[p.Name] = true
-			}
+		if !p.Optional {
+			continue
+		}
+		optionalNames[p.Name] = true
+		if _, ok := args[p.Name]; ok {
+			continue
+		}
+		if p.Default != nil {
+			args[p.Name] = p.Default
+		} else {
+			omittedOptionals[p.Name] = true
 		}
 	}
 

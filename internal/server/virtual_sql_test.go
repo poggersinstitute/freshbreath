@@ -354,6 +354,44 @@ GET https://api.example.com/issues?state=$state
 	}
 }
 
+// TestVirtualToolInputSchemaDefault verifies a declared `= <literal>`
+// default surfaces as a JSON Schema `default` (host form UIs prefill it)
+// and that the parameter drops out of `required` — a default carries its
+// own optionality.
+func TestVirtualToolInputSchemaDefault(t *testing.T) {
+	tools, err := formats.ParseVirtualFile([]byte(`[list] List issues.
+
+$limit is number = 10
+$status is "open" | "closed" = "open"
+
+SELECT id FROM issues LIMIT $limit WHERE status = $status
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := virtualToolInputSchema(tools[0], "global")
+	props := schema["properties"].(map[string]interface{})
+
+	limit, ok := props["limit"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("limit property missing: %v", props)
+	}
+	if limit["default"] != float64(10) {
+		t.Errorf("limit default = %v, want 10", limit["default"])
+	}
+	status, ok := props["status"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("status property missing: %v", props)
+	}
+	if status["default"] != "open" || status["enum"] == nil {
+		t.Errorf("status = %v, want default+enum", status)
+	}
+	req, _ := schema["required"].([]string)
+	if len(req) != 0 {
+		t.Errorf("required = %v, want empty — defaults imply optional", req)
+	}
+}
+
 // TestVirtualToolInputSchemaEnum verifies that an enum-declared parameter
 // surfaces as a JSON Schema `enum` array in the MCP tool definition, so
 // clients (and the go-sdk's pre-handler validation) can enforce it.

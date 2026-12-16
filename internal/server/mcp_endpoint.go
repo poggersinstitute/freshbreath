@@ -431,6 +431,11 @@ func virtualToolInputSchema(vt formats.VirtualTool, dbTarget string) map[string]
 		if len(p.Values) > 0 {
 			prop["enum"] = p.Values
 		}
+		if p.Default != nil {
+			// A declared default rides the schema so host form UIs prefill
+			// it; the executor applies it when the caller omits the param.
+			prop["default"] = p.Default
+		}
 		props[p.Name] = prop
 		if !p.Optional {
 			required = append(required, p.Name)
