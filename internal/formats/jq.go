@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -17,8 +18,8 @@ import (
 // Reads, mutations, assertions, shaping and request bodies are all jq
 // expressions. jqRun evaluates one against a scope (jq's ".") with a set
 // of $-variables (caller args + assigned vars + token built-ins). url(),
-// topath(), assert() and decrypt() are registered as jq functions so they
-// compose in pipelines like any builtin.
+// topath(), todate(), todatetime(), toemail(), assert() and decrypt() are
+// registered as jq functions so they compose in pipelines like any builtin.
 //
 // We parse and compile per call rather than caching compiled codes: decrypt
 // needs the per-call service secret key (VirtualHooks), which is a runtime
@@ -56,6 +57,9 @@ func jqRun(query string, scope any, vars *jqVars, hooks *VirtualHooks) (any, err
 		gojq.WithVariables(vars.names),
 		gojq.WithFunction("url", 1, 1, jqURL),
 		gojq.WithFunction("topath", 1, 1, jqTopath),
+		gojq.WithFunction("todate", 1, 1, jqToDate),
+		gojq.WithFunction("todatetime", 1, 1, jqToDatetime),
+		gojq.WithFunction("toemail", 1, 1, jqToEmail),
 		gojq.WithFunction("assert", 1, 2, jqAssert),
 		gojq.WithFunction("decrypt", 1, 1, func(v any, args []any) any {
 			return jqDecrypt(hooks, args)
@@ -181,6 +185,109 @@ func jqURL(v any, args []any) any {
 // resolution unwraps it — raw in paths, escaped in queries.
 func jqTopath(v any, args []any) any {
 	return map[string]any{pathTag: valueText(args[0])}
+}
+
+// ── Checked values: dates, times, emails ────────────────────────────
+//
+// todate, todatetime and toemail turn unchecked strings into checked
+// ones: each parses its value and hands back a canonical form (or the
+// value itself, verified), or an error — which fails the tool, so a
+// shaping block that runs them can only ever return checked data. Note
+// jq's own todate (arity 0, `x | todate`) formats an epoch number; these
+// take the value as an argument and parse it.
+
+// dateLayouts are the formats todate/todatetime accept, tried in order.
+// Zoneless strings parse as UTC; RFC 3339 keeps its zone (todatetime
+// output is always UTC). Slash dates are month/day/year.
+var dateLayouts = []string{
+	time.RFC3339,          // 2026-01-02T15:04:05Z07:00
+	"2006-01-02T15:04:05", // zoneless → UTC
+	"2006-01-02 15:04:05",
+	"2006-01-02",
+	"2006-1-2",    // unpadded ISO
+	"2006/1/2",    // slashed ISO
+	time.RFC1123Z, // HTTP Date, numeric zone
+	time.RFC1123,  // HTTP Date, zone abbreviation
+	"January 2, 2006",
+	"Jan 2, 2006",
+	"Jan 2 2006",
+	"2 January 2006",
+	"2 Jan 2006",
+	"1/2/2006", // month/day/year — the one deliberate ambiguity
+	"1/2/06",
+}
+
+// septRe folds the four-letter "Sept" onto the "Sep" Go's month layouts
+// expect, wherever it stands as a word ("September" is untouched).
+var septRe = regexp.MustCompile(`(?i)\bSept\b`)
+
+// parseWhen parses a date-time value: a string through dateLayouts (after
+// the Sept fold), or a number as epoch seconds — jq's own date builtins
+// count in seconds, so numbers keep that convention.
+func parseWhen(v any) (time.Time, error) {
+	switch x := v.(type) {
+	case string:
+		s := septRe.ReplaceAllString(x, "Sep")
+		for _, layout := range dateLayouts {
+			if t, err := time.Parse(layout, s); err == nil {
+				return t, nil
+			}
+		}
+		return time.Time{}, fmt.Errorf("%q is not a recognized date (want ISO, RFC 3339, an HTTP Date, \"Jan 2, 2006\", or month/day/year)", x)
+	case float64:
+		return time.Unix(int64(x), 0).UTC(), nil
+	case int:
+		return time.Unix(int64(x), 0).UTC(), nil
+	case int64:
+		return time.Unix(x, 0).UTC(), nil
+	default:
+		return time.Time{}, fmt.Errorf("requires a string or an epoch number, got %T", v)
+	}
+}
+
+// jqToDate is todate(<value>): the date as YYYY-MM-DD. A full timestamp
+// yields its date as written (in the zone it carries, not UTC-converted).
+func jqToDate(v any, args []any) any {
+	t, err := parseWhen(args[0])
+	if err != nil {
+		return fmt.Errorf("todate(): %w", err)
+	}
+	return t.Format("2006-01-02")
+}
+
+// jqToDatetime is todatetime(<value>): RFC 3339, normalized to UTC — one
+// canonical, sortable form regardless of what went in.
+func jqToDatetime(v any, args []any) any {
+	t, err := parseWhen(args[0])
+	if err != nil {
+		return fmt.Errorf("todatetime(): %w", err)
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// emailRe is the pragmatic RFC 5322 shape: one @, a dotted domain, no
+// spaces — every real address satisfies it, garbage doesn't.
+var emailRe = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
+
+// angleEmailRe pulls the bare address out of a "Name <addr>" wrapper.
+var angleEmailRe = regexp.MustCompile(`^[^<>]*<([^<>]*)>`)
+
+// jqToEmail is toemail(<value>): the address, checked. A "Name <addr>"
+// wrapper yields the bare address; otherwise the input is returned
+// unchanged — checked, not canonicalized.
+func jqToEmail(v any, args []any) any {
+	s, ok := args[0].(string)
+	if !ok {
+		return fmt.Errorf("toemail(): requires a string, got %T", args[0])
+	}
+	s = strings.TrimSpace(s)
+	if m := angleEmailRe.FindStringSubmatch(s); m != nil {
+		s = strings.TrimSpace(m[1])
+	}
+	if !emailRe.MatchString(s) {
+		return fmt.Errorf("toemail(): %q is not an email address", s)
+	}
+	return s
 }
 
 // jqAssert is assert(cond; msg). It returns its input unchanged on

@@ -1000,6 +1000,63 @@ SELECT * FROM sites WHERE path = $p
 	}
 }
 
+func TestExecuteCheckedValues(t *testing.T) {
+	// Shaping with todate/toemail: the tool can only ever return checked
+	// data — a bad value fails the call, naming the culprit.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, `{"date": "Sept 5, 2026", "email": "Bob <bob@example.com>"}`)
+	}))
+	defer srv.Close()
+
+	tools, err := ParseVirtualFile([]byte(fmt.Sprintf(`[get-user] Fetch a user.
+GET %s/user
+
+HTTP 200
+{
+  "when": todate(.date),
+  "contact": toemail(.email)
+}
+`, srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ExecuteVirtualTool(http.DefaultClient, tools, "get-user", nil, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := result.(map[string]interface{})
+	if m["when"] != "2026-09-05" {
+		t.Errorf("when = %v, want 2026-09-05", m["when"])
+	}
+	if m["contact"] != "bob@example.com" {
+		t.Errorf("contact = %v, want bob@example.com", m["contact"])
+	}
+
+	// A garbage value surfaces as a tool error that names it.
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, `{"date": "tomorrow", "email": "bob@example.com"}`)
+	}))
+	defer srv2.Close()
+	tools, err = ParseVirtualFile([]byte(fmt.Sprintf(`[get-user] Fetch a user.
+GET %s/user
+
+HTTP 200
+{
+  "when": todate(.date),
+  "contact": toemail(.email)
+}
+`, srv2.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "get-user", nil, VirtualAuth{}, nil)
+	if err == nil || !strings.Contains(err.Error(), "tomorrow") {
+		t.Errorf("err = %v, want it to name the unparseable date", err)
+	}
+}
+
 func TestExecuteVirtualToolNotFound(t *testing.T) {
 	tools := []VirtualTool{{Name: "greet"}}
 	_, err := ExecuteVirtualTool(http.DefaultClient, tools, "missing", nil, VirtualAuth{}, nil)

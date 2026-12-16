@@ -313,7 +313,8 @@ in the tool definition so a caller will know what to pass in.
 The workhorse of a virtual service is [jq](https://jqlang.github.io/jq/manual/).
 Reading the response, reshaping it, building a request body, running an
 assertion, redacting a field — these are all jq expressions. A few Fresh
-Breath additions (`url`, `topath`, `assert`, `decrypt`) are registered as
+Breath additions (`url`, `topath`, `todate`, `todatetime`, `toemail`,
+`assert`, `decrypt`) are registered as
 jq functions so they compose in pipelines like any builtin.
 
 In a jq expression, `.` is **the response the step just got** (or the SQL
@@ -506,6 +507,37 @@ Bare jq statements between a status line and the next request aren't limited
 to updates — anything goes, including `assert(...; ...)` checks (see
 Assertions) and assignments. They run in source order against the current
 scope before the next request fires.
+
+### Checked values: todate, todatetime, toemail
+
+Values pulled out of a response are just strings until they're checked.
+These three check them — and hand back a canonical form, or fail the tool
+with a clear error naming the culprit:
+
+```
+{
+  "when": todate(.date),
+  "contact": toemail(.email),
+  "at": todatetime(.timestamp)
+}
+```
+
+* `todate("Sept 5, 2026")` → `"2026-09-05"` — a date as `YYYY-MM-DD`. A
+  full timestamp yields its date as written.
+* `todatetime("Mon, 02 Jan 2006 15:04:05 MST")` → `"2006-01-02T22:04:05Z"`
+  — RFC 3339, normalized to UTC, one canonical sortable form regardless of
+  what went in.
+* `toemail("Bob <bob@example.com>")` → `"bob@example.com"` — checked, not
+  canonicalized: a `Name <address>` wrapper yields the bare address, and
+  anything else must already be the address.
+
+The date pair accepts the formats people actually meet: ISO
+(`2026-01-05`, unpadded `2026-1-5`), RFC 3339, HTTP `Date` headers,
+month-name text (`Jan 5, 2026`, `5 September 2026`), slash dates in
+month/day/year order (`9/5/26`), and epoch seconds. Zoneless strings
+parse as UTC. One naming note: jq's own `todate` (no argument —
+`now | todate`) formats an epoch number; these take the value as an
+argument and parse it. Both exist side by side.
 
 ## SQL Steps — Querying a Database
 

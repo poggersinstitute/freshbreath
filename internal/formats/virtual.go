@@ -1323,8 +1323,9 @@ func sqlBindValue(val interface{}) interface{} {
 // ── Expression Evaluation (jq) ──────────────────────────────────────────
 // Assignments, assertions, mutations, shaping and request bodies are all
 // jq expressions evaluated by jqRun (see jq.go) against the current scope
-// (".") with the $-variable set from buildJQVars. url(), topath(), assert()
-// and decrypt() are registered as jq functions so they compose in
+// (".") with the $-variable set from buildJQVars. url(), topath(), todate(),
+// todatetime(), toemail(), assert() and decrypt() are registered as jq
+// functions so they compose in
 // pipelines. There is no hand-rolled evaluator here.
 
 // jqEval binds the per-run state a jq expression needs: the caller args

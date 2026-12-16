@@ -267,3 +267,91 @@ func TestJQTokenAbsentFails(t *testing.T) {
 		t.Fatal("expected error for $token when unauthenticated")
 	}
 }
+
+func TestJQToDate(t *testing.T) {
+	cases := []struct{ in, want any }{
+		{"2026-01-05", "2026-01-05"},
+		{"2026-1-5", "2026-01-05"},
+		{"2026/01/05", "2026-01-05"},
+		{"2026-01-05T10:30:00Z", "2026-01-05"},
+		{"2026-01-05T10:30:00+07:00", "2026-01-05"}, // the date as written
+		{"2026-01-05 10:30:00", "2026-01-05"},       // zoneless → UTC
+		{"Sept 5, 2026", "2026-09-05"},              // the Sept fold
+		{"Sep 5, 2026", "2026-09-05"},
+		{"September 5, 2026", "2026-09-05"},
+		{"5 September 2026", "2026-09-05"},
+		{"1/31/2026", "2026-01-31"}, // month/day/year
+		{"9/5/26", "2026-09-05"},
+		{"Mon, 02 Jan 2006 15:04:05 MST", "2006-01-02"}, // HTTP Date
+		{float64(1234567890), "2009-02-13"},             // epoch seconds, jq's convention
+	}
+	for _, c := range cases {
+		got, err := jqRun(`todate($x)`, nil, &jqVars{names: []string{"$x"}, values: map[string]any{"x": c.in}}, nil)
+		if err != nil {
+			t.Errorf("todate(%v): %v", c.in, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("todate(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+
+	for _, bad := range []any{"not a date", "2026-13-45", "31/1/2026", "", nil, map[string]any{}} {
+		_, err := jqRun(`todate($x)`, nil, &jqVars{names: []string{"$x"}, values: map[string]any{"x": bad}}, nil)
+		if err == nil {
+			t.Errorf("todate(%v) = accepted, want error", bad)
+		}
+	}
+}
+
+func TestJQToDatetime(t *testing.T) {
+	cases := []struct{ in, want any }{
+		{"2026-01-05T10:30:00Z", "2026-01-05T10:30:00Z"},
+		{"2026-01-05T10:30:00+07:00", "2026-01-05T03:30:00Z"}, // normalized to UTC
+		{"2026-01-05 10:30:00", "2026-01-05T10:30:00Z"},       // zoneless → UTC
+		{"Mon, 02 Jan 2006 15:04:05 MST", "2006-01-02T22:04:05Z"},
+		{float64(1234567890), "2009-02-13T23:31:30Z"},
+	}
+	for _, c := range cases {
+		got, err := jqRun(`todatetime($x)`, nil, &jqVars{names: []string{"$x"}, values: map[string]any{"x": c.in}}, nil)
+		if err != nil {
+			t.Errorf("todatetime(%v): %v", c.in, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("todatetime(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+
+	_, err := jqRun(`todatetime($x)`, nil, &jqVars{names: []string{"$x"}, values: map[string]any{"x": "tomorrow"}}, nil)
+	if err == nil {
+		t.Error("todatetime(\"tomorrow\") = accepted, want error")
+	}
+}
+
+func TestJQToEmail(t *testing.T) {
+	cases := []struct{ in, want any }{
+		{"bob@example.com", "bob@example.com"},
+		{"  bob@example.com  ", "bob@example.com"}, // trimmed
+		{"Bob <bob@example.com>", "bob@example.com"},
+		{"\"bob smith\" <bob@example.com>", "bob@example.com"},
+		{"bob+tag@sub.example.co", "bob+tag@sub.example.co"},
+	}
+	for _, c := range cases {
+		got, err := jqRun(`toemail($x)`, nil, &jqVars{names: []string{"$x"}, values: map[string]any{"x": c.in}}, nil)
+		if err != nil {
+			t.Errorf("toemail(%v): %v", c.in, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("toemail(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+
+	for _, bad := range []any{"bob@example", "bob @example.com", "bob@", "@example.com", "bob bob@example.com", "", 42.0} {
+		_, err := jqRun(`toemail($x)`, nil, &jqVars{names: []string{"$x"}, values: map[string]any{"x": bad}}, nil)
+		if err == nil {
+			t.Errorf("toemail(%v) = accepted, want error", bad)
+		}
+	}
+}
