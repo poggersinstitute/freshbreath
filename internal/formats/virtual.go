@@ -1217,7 +1217,7 @@ func encodeValue(val interface{}, mode ResolveMode, name string, rawPathNames ma
 	if val == nil {
 		return ""
 	}
-	// A to_path value carries its own opt-out: the mark rides with the
+	// A topath value carries its own opt-out: the mark rides with the
 	// value, so it substitutes raw where no name was declared (an
 	// assigned var, a scope field, a computed path).
 	if mode == resolvePathEscaped {
@@ -1242,7 +1242,7 @@ func encodeValue(val interface{}, mode ResolveMode, name string, rawPathNames ma
 	}
 }
 
-// pathTag is the key of a to_path value's wrapper: to_path(x) builds
+// pathTag is the key of a topath value's wrapper: topath(x) builds
 // {"$path": "<x as text>"}. The wrapper is an ordinary jq object — it flows
 // through pipelines, bodies and JSON round-trips (suspension storage
 // included) without surprises, where a custom Go type would panic gojq's
@@ -1250,7 +1250,7 @@ func encodeValue(val interface{}, mode ResolveMode, name string, rawPathNames ma
 // a URL path, escaped in a query, plain text in headers and SQL binds.
 const pathTag = "$path"
 
-// pathValueOf unwraps a to_path value, reporting whether the value is one.
+// pathValueOf unwraps a topath value, reporting whether the value is one.
 func pathValueOf(val interface{}) (string, bool) {
 	m, ok := val.(map[string]interface{})
 	if !ok || len(m) != 1 {
@@ -1265,7 +1265,7 @@ func pathValueOf(val interface{}) (string, bool) {
 // are comma-joined (ids=1,2,3), with any object elements as JSON. A tool that
 // wants a JSON array builds it with jq first: `$q = ($ids | tojson)`.
 func valueText(val interface{}) string {
-	// A to_path value renders as the path it wraps; encodeValue still
+	// A topath value renders as the path it wraps; encodeValue still
 	// decides raw vs escaped by position.
 	if p, ok := pathValueOf(val); ok {
 		return p
@@ -1304,7 +1304,7 @@ func sqlBindValue(val interface{}) interface{} {
 	switch v := val.(type) {
 	case map[string]interface{}:
 		if p, ok := pathValueOf(v); ok {
-			// A to_path value bound in SQL is just the string.
+			// A topath value bound in SQL is just the string.
 			return p
 		}
 		if _, isBlob := v["$blob"].(string); isBlob && len(v) == 1 {
@@ -1323,7 +1323,7 @@ func sqlBindValue(val interface{}) interface{} {
 // ── Expression Evaluation (jq) ──────────────────────────────────────────
 // Assignments, assertions, mutations, shaping and request bodies are all
 // jq expressions evaluated by jqRun (see jq.go) against the current scope
-// (".") with the $-variable set from buildJQVars. url(), to_path(), assert()
+// (".") with the $-variable set from buildJQVars. url(), topath(), assert()
 // and decrypt() are registered as jq functions so they compose in
 // pipelines. There is no hand-rolled evaluator here.
 
@@ -1563,7 +1563,7 @@ func ExecuteVirtualTool(httpClient *http.Client, tools []VirtualTool, toolName s
 	if err != nil {
 		return nil, err
 	}
-	// A to_path value that rode into the result comes back as the plain
+	// A topath value that rode into the result comes back as the plain
 	// string it wraps — the mark is for URL templates, not for callers.
 	return unwrapPaths(result), nil
 }
@@ -2140,7 +2140,7 @@ func copyMap(m map[string]interface{}) map[string]interface{} {
 	return out
 }
 
-// unwrapPaths deep-walks a tool result restoring to_path values to the
+// unwrapPaths deep-walks a tool result restoring topath values to the
 // plain strings they wrap: the mark exists for URL templates, and callers
 // asked for data, not bookkeeping.
 func unwrapPaths(v interface{}) interface{} {

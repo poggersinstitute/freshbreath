@@ -68,8 +68,8 @@ func TestParseSharepoint(t *testing.T) {
 	if step.Pre[2].Assign == nil || *step.Pre[2].Assign != "pathname" {
 		t.Errorf("pre[2] var = %v, want pathname", step.Pre[2].Assign)
 	}
-	if step.Pre[2].Expr != "to_path($site.path)" {
-		t.Errorf("pre[2] expr = %q, want to_path($site.path)", step.Pre[2].Expr)
+	if step.Pre[2].Expr != "topath($site.path)" {
+		t.Errorf("pre[2] expr = %q, want topath($site.path)", step.Pre[2].Expr)
 	}
 
 	if step.Method != "GET" {
@@ -590,8 +590,8 @@ func TestResolveURLNoQuery(t *testing.T) {
 	}
 }
 
-func TestResolveURLToPathValue(t *testing.T) {
-	// to_path marks the VALUE: raw in a URL path with no declaration
+func TestResolveURLTopathValue(t *testing.T) {
+	// topath marks the VALUE: raw in a URL path with no declaration
 	// anywhere, escaped in the query, plain in a header.
 	wrapped := map[string]interface{}{pathTag: "/sites/My Site"}
 	lookup := map[string]interface{}{"p": wrapped}
@@ -907,7 +907,7 @@ assert(url(.nextLink).host == "graph.microsoft.com"; "Invalid nextLink host")
 	}
 }
 
-func TestExecuteVirtualToolToPath(t *testing.T) {
+func TestExecuteVirtualToolTopath(t *testing.T) {
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// EscapedPath, not Path: the server decodes %2F back to /, so the
@@ -922,13 +922,13 @@ func TestExecuteVirtualToolToPath(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// A path built from a response goes through to_path: raw in the URL,
+	// A path built from a response goes through topath: raw in the URL,
 	// and back out of the result as the plain string it wraps.
 	tools, err := ParseVirtualFile([]byte(fmt.Sprintf(`[get-site]
 GET %s/api/site
 HTTP 200
 $site_path = .sitePath
-$pathname = to_path($site_path)
+$pathname = topath($site_path)
 
 GET %s/api/root$pathname
 HTTP 200
@@ -951,7 +951,7 @@ HTTP 200
 		t.Errorf("link = %#v, want the unwrapped plain string", m["link"])
 	}
 
-	// Without to_path, the same value is a single segment: percent-escaped.
+	// Without topath, the same value is a single segment: percent-escaped.
 	tools, err = ParseVirtualFile([]byte(fmt.Sprintf(`[get-site-plain]
 GET %s/api/site
 HTTP 200
@@ -969,12 +969,12 @@ HTTP 200
 		t.Fatal(err)
 	}
 	if gotPath != "/api/root%2Fsites%2FMy%20Site" {
-		t.Errorf("plain path = %q, want it percent-escaped without to_path", gotPath)
+		t.Errorf("plain path = %q, want it percent-escaped without topath", gotPath)
 	}
 }
 
-func TestExecuteSQLStepBindsToPathAsString(t *testing.T) {
-	// A to_path value bound in SQL is just the string — the mark is for
+func TestExecuteSQLStepBindsTopathAsString(t *testing.T) {
+	// A topath value bound in SQL is just the string — the mark is for
 	// URL templates, and a JSON blob would break the query silently.
 	var gotParams map[string]interface{}
 	runner := func(sqlText string, params map[string]interface{}) (map[string]interface{}, error) {
@@ -982,7 +982,7 @@ func TestExecuteSQLStepBindsToPathAsString(t *testing.T) {
 		return map[string]interface{}{"rows": []interface{}{}}, nil
 	}
 	tools, err := ParseVirtualFile([]byte(`[q]
-$p = to_path("/sites/My Site")
+$p = topath("/sites/My Site")
 
 SELECT * FROM sites WHERE path = $p
 

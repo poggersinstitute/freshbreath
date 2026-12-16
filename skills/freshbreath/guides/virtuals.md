@@ -172,7 +172,7 @@ can be seen in the example below for a SharePoint virtual service:
 
 $site = url($url)
 $hostname = $site.host
-$pathname = to_path($site.path)
+$pathname = topath($site.path)
 GET https://graph.microsoft.com/v1.0/sites/$hostname:$pathname
 Authorization: Bearer $token
 
@@ -220,7 +220,7 @@ out, `path`, `query` (the raw query string, not a parsed object) and
 `get-site` assigns it once (`$site = url($url)`) and reads the parts off
 it (`$site.host`, `$site.path`) — they become separate strings again
 because a URL line interpolates whole `$vars` only, so the `GET` line
-splices `$hostname` and `$pathname`. `$pathname` goes through `to_path()`
+splices `$hostname` and `$pathname`. `$pathname` goes through `topath()`
 so its slashes are structure, not content — `$site.path` is a whole site
 path, and without the mark the `GET` line would percent-escape it into a
 single segment. Those custom variables can also be
@@ -245,21 +245,21 @@ a query in. The classic case is a device-flow hand-off reading a whole URL
 from the response:
 
 ```
-$verification_url = to_path(.verification_url)
+$verification_url = topath(.verification_url)
 URL $verification_url "Visit to authorize"
 ```
 
 There are two ways to carry whole segments. `is path` is the declaration
 form, for caller arguments — a tool that takes a whole route as an
 argument declares `$route is path` and the caller's value substitutes raw.
-`to_path()` is the runtime form, for values the script builds itself — an
+`topath()` is the runtime form, for values the script builds itself — an
 assigned variable, a field read off a response — where no declaration
 exists to carry the mark. The mark rides with the value: raw in a URL path,
 still escaped in a query string, plain text in headers. Like `url()` it's
-a jq function, so it composes in pipelines — `to_path($site.path)`,
-`.link |= to_path(.)`.
+a jq function, so it composes in pipelines — `topath($site.path)`,
+`.link |= topath(.)`.
 
-Query-string values are always escaped (`is path` and `to_path()` change
+Query-string values are always escaped (`is path` and `topath()` change
 nothing there — paths are the only whole-value position), and headers are
 never escaped.
 
@@ -313,7 +313,7 @@ in the tool definition so a caller will know what to pass in.
 The workhorse of a virtual service is [jq](https://jqlang.github.io/jq/manual/).
 Reading the response, reshaping it, building a request body, running an
 assertion, redacting a field — these are all jq expressions. A few Fresh
-Breath additions (`url`, `to_path`, `assert`, `decrypt`) are registered as
+Breath additions (`url`, `topath`, `assert`, `decrypt`) are registered as
 jq functions so they compose in pipelines like any builtin.
 
 In a jq expression, `.` is **the response the step just got** (or the SQL
@@ -563,7 +563,7 @@ signal.
 
 `$title` in a URL template is a string splice — escaped as a single path
 segment in the path, query-escaped in the query (declare `$title is path`
-for a caller argument, or wrap a script-built value with `to_path()`, to
+for a caller argument, or wrap a script-built value with `topath()`, to
 carry whole segments; see tool argument types above). `$title` in a SQL
 step is a
 **bound parameter** — compiled to a named SQLite binding at load time, so
