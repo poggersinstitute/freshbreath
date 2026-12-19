@@ -36,9 +36,9 @@ type authServer struct {
 	// cookie limit, and a short expires_in makes every wrapper cycle
 	// rotate the upstream token instead of resealing it. Set before the
 	// server starts serving; read under the lock.
-	expiresIn   int64 // the token endpoint's expires_in (3600 unless overridden)
-	accessLen   int   // pad access tokens to this length; 0 = natural
-	refreshLen  int   // pad refresh tokens to this length; 0 = natural
+	expiresIn  int64 // the token endpoint's expires_in (3600 unless overridden)
+	accessLen  int   // pad access tokens to this length; 0 = natural
+	refreshLen int   // pad refresh tokens to this length; 0 = natural
 
 	mu        sync.Mutex
 	codes     map[string]pendingCode
@@ -59,7 +59,7 @@ func newAuthServer(clientID, clientSecret, tokenPrefix string) *authServer {
 	return &authServer{
 		clientID: clientID, clientSecret: clientSecret, tokenPrefix: tokenPrefix,
 		expiresIn: 3600,
-		codes: map[string]pendingCode{}, tokens: map[string]bool{}, refresh: map[string]bool{},
+		codes:     map[string]pendingCode{}, tokens: map[string]bool{}, refresh: map[string]bool{},
 	}
 }
 

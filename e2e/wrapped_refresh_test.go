@@ -40,8 +40,8 @@ func wrappedRefreshApp(t *testing.T, gh *fakeGitHub) (*freshbreath, app, service
 // each forced session refresh re-issued the wrapper, which record the
 // session is under, and that the resealed credential still serves.
 type wrappedRefreshResult struct {
-	Rotated [2]bool       `json:"rotated"`
-	AuthID  int64         `json:"authID"`
+	Rotated [2]bool        `json:"rotated"`
+	AuthID  int64          `json:"authID"`
 	User    map[string]any `json:"user"`
 }
 
