@@ -282,7 +282,7 @@ func TestJQToDate(t *testing.T) {
 		{"5 September 2026", "2026-09-05"},
 		{"1/31/2026", "2026-01-31"}, // month/day/year
 		{"9/5/26", "2026-09-05"},
-		{"Mon, 02 Jan 2006 15:04:05 MST", "2006-01-02"}, // HTTP Date
+		{"Mon, 02 Jan 2006 15:04:05 GMT", "2006-01-02"}, // HTTP Date — always GMT per RFC 9110, never a local abbreviation
 		{float64(1234567890), "2009-02-13"},             // epoch seconds, jq's convention
 	}
 	for _, c := range cases {
@@ -309,7 +309,8 @@ func TestJQToDatetime(t *testing.T) {
 		{"2026-01-05T10:30:00Z", "2026-01-05T10:30:00Z"},
 		{"2026-01-05T10:30:00+07:00", "2026-01-05T03:30:00Z"}, // normalized to UTC
 		{"2026-01-05 10:30:00", "2026-01-05T10:30:00Z"},       // zoneless → UTC
-		{"Mon, 02 Jan 2006 15:04:05 MST", "2006-01-02T22:04:05Z"},
+		{"Mon, 02 Jan 2006 15:04:05 GMT", "2006-01-02T15:04:05Z"},     // HTTP Date — GMT, deterministic everywhere
+		{"Mon, 02 Jan 2006 15:04:05 -0700", "2006-01-02T22:04:05Z"}, // HTTP Date, numeric zone
 		{float64(1234567890), "2009-02-13T23:31:30Z"},
 	}
 	for _, c := range cases {

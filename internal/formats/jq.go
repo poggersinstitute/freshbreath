@@ -207,7 +207,11 @@ var dateLayouts = []string{
 	"2006-1-2",    // unpadded ISO
 	"2006/1/2",    // slashed ISO
 	time.RFC1123Z, // HTTP Date, numeric zone
-	time.RFC1123,  // HTTP Date, zone abbreviation
+	time.RFC1123,  // HTTP Date, zone abbreviation: one Go doesn't know
+	//            // parses as UTC (a fabricated zero-offset zone), one
+	//            // matching the server's local zone resolves locally —
+	//            // machine-dependent, which is why real HTTP Dates (GMT,
+	//            // per RFC 9110) and numeric zones are the tested shapes.
 	"January 2, 2006",
 	"Jan 2, 2006",
 	"Jan 2 2006",
