@@ -60,8 +60,10 @@ Aside from the request and response layouts, tool scripts can also include:
   non-comment line. Use them to wrap a long description.
 - Type annotations: Lines starting with `$arg is type` indicate that the argument
   is expected to be of a certain type (string, object, number, boolean, array,
-  encrypted, or path — a string that substitutes whole into a URL path)
-  and whether it is optional with a question mark (`number?`).
+  encrypted, or path — a string that substitutes whole into a URL path),
+  whether it is optional with a question mark (`number?`), and an optional
+  default with `= <value>` (`$limit is number = 10` — a default makes the
+  argument optional too).
 - Assignments: Lines starting with `$var = <jq>` assign a jq expression's
   result to a `$var` (visible to the rest of the tool). The expression is jq:
   `.displayName`, `.rows | map(.id)`, `url($url).host`, `42`, `"literal"`.
@@ -170,7 +172,7 @@ can be seen in the example below for a SharePoint virtual service:
 
 $site = url($url)
 $hostname = $site.host
-$pathname = to_path($site.path)
+$pathname = topath($site.path)
 GET https://graph.microsoft.com/v1.0/sites/$hostname:$pathname
 Authorization: Bearer $token
 
@@ -218,7 +220,7 @@ out, `path`, `query` (the raw query string, not a parsed object) and
 `get-site` assigns it once (`$site = url($url)`) and reads the parts off
 it (`$site.host`, `$site.path`) — they become separate strings again
 because a URL line interpolates whole `$vars` only, so the `GET` line
-splices `$hostname` and `$pathname`. `$pathname` goes through `to_path()`
+splices `$hostname` and `$pathname`. `$pathname` goes through `topath()`
 so its slashes are structure, not content — `$site.path` is a whole site
 path, and without the mark the `GET` line would percent-escape it into a
 single segment. Those custom variables can also be
@@ -243,21 +245,21 @@ a query in. The classic case is a device-flow hand-off reading a whole URL
 from the response:
 
 ```
-$verification_url = to_path(.verification_url)
+$verification_url = topath(.verification_url)
 URL $verification_url "Visit to authorize"
 ```
 
 There are two ways to carry whole segments. `is path` is the declaration
 form, for caller arguments — a tool that takes a whole route as an
 argument declares `$route is path` and the caller's value substitutes raw.
-`to_path()` is the runtime form, for values the script builds itself — an
+`topath()` is the runtime form, for values the script builds itself — an
 assigned variable, a field read off a response — where no declaration
 exists to carry the mark. The mark rides with the value: raw in a URL path,
 still escaped in a query string, plain text in headers. Like `url()` it's
-a jq function, so it composes in pipelines — `to_path($site.path)`,
-`.link |= to_path(.)`.
+a jq function, so it composes in pipelines — `topath($site.path)`,
+`.link |= topath(.)`.
 
-Query-string values are always escaped (`is path` and `to_path()` change
+Query-string values are always escaped (`is path` and `topath()` change
 nothing there — paths are the only whole-value position), and headers are
 never escaped.
 
@@ -275,6 +277,26 @@ $offset, $count is number?
 
 This declares two optional numerical arguments for the tool.
 
+An argument can carry a **default** with `= <value>` after the type — and
+a default makes it optional on its own, so the `?` is only needed for
+optionals without one:
+
+```
+$limit is number = 10
+$status is "todo" | "done" = "todo"
+$when is date? = "2026-01-01"
+```
+
+A default fills in only when the caller *omitted* the argument — an
+explicit value (an empty string included) is never overridden. It flows
+everywhere the caller's value would: jq expressions, URL templates (the
+`limit=10` pair appears, instead of the empty pair being dropped), and SQL
+binds (instead of `NULL`). The default is checked against its own type — and
+its own enum — at load time, and it rides the tool's input schema as
+`default`, so host form UIs prefill it. Defaults are scalars: a number,
+`true`/`false`, or a quoted string (an enum default picks one of its own
+values).
+
 You can also define enums - a limited selection of possible strings that work
 for that variable.
 
@@ -291,7 +313,8 @@ in the tool definition so a caller will know what to pass in.
 The workhorse of a virtual service is [jq](https://jqlang.github.io/jq/manual/).
 Reading the response, reshaping it, building a request body, running an
 assertion, redacting a field — these are all jq expressions. A few Fresh
-Breath additions (`url`, `to_path`, `assert`, `decrypt`) are registered as
+Breath additions (`url`, `topath`, `todate`, `todatetime`, `toemail`,
+`assert`, `decrypt`) are registered as
 jq functions so they compose in pipelines like any builtin.
 
 In a jq expression, `.` is **the response the step just got** (or the SQL
@@ -485,6 +508,37 @@ to updates — anything goes, including `assert(...; ...)` checks (see
 Assertions) and assignments. They run in source order against the current
 scope before the next request fires.
 
+### Checked values: todate, todatetime, toemail
+
+Values pulled out of a response are just strings until they're checked.
+These three check them — and hand back a canonical form, or fail the tool
+with a clear error naming the culprit:
+
+```
+{
+  "when": todate(.date),
+  "contact": toemail(.email),
+  "at": todatetime(.timestamp)
+}
+```
+
+* `todate("Sept 5, 2026")` → `"2026-09-05"` — a date as `YYYY-MM-DD`. A
+  full timestamp yields its date as written.
+* `todatetime("Mon, 02 Jan 2006 15:04:05 MST")` → `"2006-01-02T22:04:05Z"`
+  — RFC 3339, normalized to UTC, one canonical sortable form regardless of
+  what went in.
+* `toemail("Bob <bob@example.com>")` → `"bob@example.com"` — checked, not
+  canonicalized: a `Name <address>` wrapper yields the bare address, and
+  anything else must already be the address.
+
+The date pair accepts the formats people actually meet: ISO
+(`2026-01-05`, unpadded `2026-1-5`), RFC 3339, HTTP `Date` headers,
+month-name text (`Jan 5, 2026`, `5 September 2026`), slash dates in
+month/day/year order (`9/5/26`), and epoch seconds. Zoneless strings
+parse as UTC. One naming note: jq's own `todate` (no argument —
+`now | todate`) formats an epoch number; these take the value as an
+argument and parse it. Both exist side by side.
+
 ## SQL Steps — Querying a Database
 
 A tool script step doesn't have to be an HTTP request. A step's verb can be a
@@ -541,7 +595,7 @@ signal.
 
 `$title` in a URL template is a string splice — escaped as a single path
 segment in the path, query-escaped in the query (declare `$title is path`
-for a caller argument, or wrap a script-built value with `to_path()`, to
+for a caller argument, or wrap a script-built value with `topath()`, to
 carry whole segments; see tool argument types above). `$title` in a SQL
 step is a
 **bound parameter** — compiled to a named SQLite binding at load time, so
@@ -575,9 +629,11 @@ SELECT * FROM notes
 (The `{"$blob": "<base64>"}` wrapper is the exception: it still binds as
 bytes.)
 
-As for `?`-annotated optional parameters, any omitted bind as `NULL`,
-while an explicit empty string stays `""` — the difference between "not
-given" and "given as nothing" survives the trip to the database.
+As for optional parameters — `?`-annotated or default-carrying — one the
+caller omits binds as `NULL` unless it declares a default (`is number = 10`),
+in which case the default binds like a caller value. An explicit empty string
+stays `""` — the difference between "not given" and "given as nothing"
+survives the trip to the database.
 
 ### Working with the result
 

@@ -718,11 +718,11 @@ func (os *oauthServer) handleAuthorizationCodeGrant(w http.ResponseWriter, r *ht
 // ── Refresh Token Grant ─────────────────────────────────────────────
 //
 // Accepts a refresh token (form body or HttpOnly cookie) and issues
-// a new access + refresh token pair. The grant dispatches on the
-// refresh data's Kind to re-mint the right access token:
-//
-//   "wrapped"  — refresh upstream, re-wrap, new pair
-//   "identity" — look up user, re-mint identity token, new pair
+// a new access + refresh token pair. The sealed payload decides what the
+// remade access token carries: legs with upstream credentials are
+// resealed — refreshed upstream when their token would die inside the
+// coming cycle, carried as-is when it outlives it (see refreshLegs) —
+// and legs without any (an SSH login, say) just re-mint the identity.
 
 func newJTI() string {
 	b := make([]byte, 16)
@@ -780,9 +780,10 @@ func (os *oauthServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Re
 	rt := r.Form.Get("refresh_token")
 	fromForm := rt != ""
 	if rt == "" {
-		if c, err := r.Cookie("refresh_token"); err == nil {
-			rt = c.Value
-		}
+		// The browser's copy: one cookie, or the chunked parts of a fat
+		// token (browsers drop cookies over 4096 bytes — see
+		// makeRefreshCookie). Incomplete parts read as no token.
+		rt = refreshTokenFromRequest(r)
 	}
 	if rt == "" {
 		oauthWriteError(w, http.StatusBadRequest, "invalid_request", "missing refresh_token")
@@ -934,10 +935,14 @@ func (s *Server) refreshRecord(ctx context.Context, authID int64) (*db.AuthRecor
 
 // refreshLegs re-mints an access token from refresh data: the identity is
 // re-resolved from the subject (a deleted user can't extend a session; a
-// role change propagates within one cycle), and every upstream leg with a
-// refresh token is rotated against its record's provider; one without just
-// carries its access token forward. An upstream that refuses costs the
-// whole refresh — re-login is the honest answer.
+// role change propagates within one cycle), and every upstream leg is
+// resealed. An upstream token that outlives the wrapper's next expiry
+// rides on untouched — spending its refresh token now would trade an
+// hour's-good token for one that dies with this cycle; the refresh token
+// waits in the leg for the first cycle the token doesn't outlast. A leg
+// with no refresh token just carries its access token forward. An
+// upstream that refuses costs the whole refresh — re-login is the honest
+// answer.
 func (os *oauthServer) refreshLegs(ctx context.Context, data *freshbreathRefreshData) (string, freshbreathRefreshData, error) {
 	s := os.server
 
@@ -954,17 +959,23 @@ func (os *oauthServer) refreshLegs(ctx context.Context, data *freshbreathRefresh
 
 	creds := sealedCreds{}
 	newUpstreams := map[string]upstreamRefreshLeg{}
+	now := time.Now()
 	for provider, leg := range data.Upstreams {
 		rec, err := s.refreshRecord(ctx, leg.AuthID)
 		if err != nil {
 			return "", freshbreathRefreshData{}, fmt.Errorf("auth record for %s: %w", provider, err)
 		}
-		if leg.RefreshToken == "" {
-			// Nothing to rotate: the upstream token rides on unchanged.
+		// Nothing to rotate — no refresh token, or a token that outlives
+		// the wrapper's next expiry and so doesn't need it yet: the sealed
+		// pair rides on unchanged, refresh token and all (a later leg-skip
+		// reads it back out of the sealed creds).
+		if leg.RefreshToken == "" || upstreamOutlivesWrapper(leg, now) {
 			creds[provider] = sealedUpstreamData{
-				UpstreamToken:    leg.AccessToken,
-				UpstreamTokenURL: leg.TokenURL,
-				UpstreamScopes:   leg.Scopes,
+				UpstreamToken:     leg.AccessToken,
+				UpstreamRefresh:   leg.RefreshToken,
+				UpstreamTokenURL:  leg.TokenURL,
+				UpstreamScopes:    leg.Scopes,
+				UpstreamExpiresAt: leg.ExpiresAt,
 			}
 			newUpstreams[provider] = leg
 			continue
@@ -1004,6 +1015,7 @@ func (os *oauthServer) refreshLegs(ctx context.Context, data *freshbreathRefresh
 			AccessToken  string `json:"access_token"`
 			RefreshToken string `json:"refresh_token"`
 			Scope        string `json:"scope"`
+			ExpiresIn    int64  `json:"expires_in"`
 		}
 		if err := json.Unmarshal(body, &tok); err != nil {
 			return "", freshbreathRefreshData{}, fmt.Errorf("decode upstream response for %s: %w", provider, err)
@@ -1017,17 +1029,24 @@ func (os *oauthServer) refreshLegs(ctx context.Context, data *freshbreathRefresh
 		if scopes == "" {
 			scopes = leg.Scopes
 		}
+		newExpiresAt := int64(0)
+		if tok.ExpiresIn > 0 {
+			newExpiresAt = now.Add(time.Duration(tok.ExpiresIn) * time.Second).Unix()
+		}
 		creds[provider] = sealedUpstreamData{
-			UpstreamToken:    tok.AccessToken,
-			UpstreamRefresh:  newRefresh,
-			UpstreamTokenURL: tokenEndpoint,
-			UpstreamScopes:   scopes,
+			UpstreamToken:     tok.AccessToken,
+			UpstreamRefresh:   newRefresh,
+			UpstreamTokenURL:  tokenEndpoint,
+			UpstreamScopes:    scopes,
+			UpstreamExpiresAt: newExpiresAt,
 		}
 		newUpstreams[provider] = upstreamRefreshLeg{
 			AuthID:       leg.AuthID,
 			RefreshToken: newRefresh,
+			AccessToken:  tok.AccessToken,
 			TokenURL:     tokenEndpoint,
 			Scopes:       scopes,
+			ExpiresAt:    newExpiresAt,
 		}
 	}
 

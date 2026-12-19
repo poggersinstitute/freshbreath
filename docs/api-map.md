@@ -163,10 +163,13 @@ and for the browser control panel.
 | `/oauth/token/{authID}` | POST | Same handler; cookie refresh is scoped per auth record so multiple browser records don't share one cookie slot |
 | `/oauth/jwks` | GET | Signing keys for Fresh Breath tokens |
 
-Refresh kinds (dispatch on refresh-data `Kind`): `"wrapped"` — refresh the
-upstream provider and re-wrap; `"identity"` — re-mint the identity token.
-Refresh tokens may arrive in the form body (CLI/MCP) or the HttpOnly
-`refresh_token` cookie (browser).
+Refresh semantics: the sealed payload decides what the remade access
+token carries. A leg with an upstream credential is resealed — refreshed
+upstream when its token would die inside the coming 15-minute cycle,
+carried as-is when it outlives it, so a 90-minute provider token costs
+one upstream refresh per hour rather than one per cycle. Refresh tokens
+may arrive in the form body (CLI/MCP) or the HttpOnly `refresh_token`
+cookie (browser).
 
 ## 6. Admin REST API (`authWrap` + role pipeline)
 

@@ -31,12 +31,22 @@ type authServer struct {
 	clientSecret string // "" skips the secret check (public clients)
 	tokenPrefix  string
 
-	mu      sync.Mutex
-	codes   map[string]pendingCode
-	tokens  map[string]bool
-	refresh map[string]bool
-	seq     int
-	logins  int // authorize requests approved
+	// Wrapping knobs, defaulting to a plain small-token provider: a fat
+	// token pair pushes the sealed refresh payload past the browser's
+	// cookie limit, and a short expires_in makes every wrapper cycle
+	// rotate the upstream token instead of resealing it. Set before the
+	// server starts serving; read under the lock.
+	expiresIn  int64 // the token endpoint's expires_in (3600 unless overridden)
+	accessLen  int   // pad access tokens to this length; 0 = natural
+	refreshLen int   // pad refresh tokens to this length; 0 = natural
+
+	mu        sync.Mutex
+	codes     map[string]pendingCode
+	tokens    map[string]bool
+	refresh   map[string]bool
+	seq       int
+	logins    int // authorize requests approved
+	refreshes int // refresh_token grants served
 }
 
 type pendingCode struct {
@@ -48,13 +58,21 @@ type pendingCode struct {
 func newAuthServer(clientID, clientSecret, tokenPrefix string) *authServer {
 	return &authServer{
 		clientID: clientID, clientSecret: clientSecret, tokenPrefix: tokenPrefix,
-		codes: map[string]pendingCode{}, tokens: map[string]bool{}, refresh: map[string]bool{},
+		expiresIn: 3600,
+		codes:     map[string]pendingCode{}, tokens: map[string]bool{}, refresh: map[string]bool{},
 	}
 }
 
 func (a *authServer) next(kind string) string {
 	a.seq++
-	return fmt.Sprintf("%s%s-%d", a.tokenPrefix, kind, a.seq)
+	s := fmt.Sprintf("%s%s-%d", a.tokenPrefix, kind, a.seq)
+	if n := a.accessLen; kind == "access" && n > len(s) {
+		s += strings.Repeat("x", n-len(s))
+	}
+	if n := a.refreshLen; kind == "refresh" && n > len(s) {
+		s += strings.Repeat("x", n-len(s))
+	}
+	return s
 }
 
 // authorize approves the request and bounces straight back with a code.
@@ -126,6 +144,7 @@ func (a *authServer) token(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, "invalid_grant")
 			return
 		}
+		a.refreshes++
 	default:
 		oauthError(w, "unsupported_grant_type")
 		return
@@ -135,7 +154,7 @@ func (a *authServer) token(w http.ResponseWriter, r *http.Request) {
 	a.refresh[refresh] = true
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": access, "refresh_token": refresh,
-		"token_type": "bearer", "expires_in": 3600,
+		"token_type": "bearer", "expires_in": a.expiresIn,
 	})
 }
 
@@ -144,6 +163,13 @@ func (a *authServer) Logins() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.logins
+}
+
+// RefreshGrants counts the refresh_token grants the token endpoint served.
+func (a *authServer) RefreshGrants() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.refreshes
 }
 
 // bearerOK reports whether the request carries a token this server issued.

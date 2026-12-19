@@ -68,8 +68,8 @@ func TestParseSharepoint(t *testing.T) {
 	if step.Pre[2].Assign == nil || *step.Pre[2].Assign != "pathname" {
 		t.Errorf("pre[2] var = %v, want pathname", step.Pre[2].Assign)
 	}
-	if step.Pre[2].Expr != "to_path($site.path)" {
-		t.Errorf("pre[2] expr = %q, want to_path($site.path)", step.Pre[2].Expr)
+	if step.Pre[2].Expr != "topath($site.path)" {
+		t.Errorf("pre[2] expr = %q, want topath($site.path)", step.Pre[2].Expr)
 	}
 
 	if step.Method != "GET" {
@@ -590,8 +590,8 @@ func TestResolveURLNoQuery(t *testing.T) {
 	}
 }
 
-func TestResolveURLToPathValue(t *testing.T) {
-	// to_path marks the VALUE: raw in a URL path with no declaration
+func TestResolveURLTopathValue(t *testing.T) {
+	// topath marks the VALUE: raw in a URL path with no declaration
 	// anywhere, escaped in the query, plain in a header.
 	wrapped := map[string]interface{}{pathTag: "/sites/My Site"}
 	lookup := map[string]interface{}{"p": wrapped}
@@ -907,7 +907,7 @@ assert(url(.nextLink).host == "graph.microsoft.com"; "Invalid nextLink host")
 	}
 }
 
-func TestExecuteVirtualToolToPath(t *testing.T) {
+func TestExecuteVirtualToolTopath(t *testing.T) {
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// EscapedPath, not Path: the server decodes %2F back to /, so the
@@ -922,13 +922,13 @@ func TestExecuteVirtualToolToPath(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// A path built from a response goes through to_path: raw in the URL,
+	// A path built from a response goes through topath: raw in the URL,
 	// and back out of the result as the plain string it wraps.
 	tools, err := ParseVirtualFile([]byte(fmt.Sprintf(`[get-site]
 GET %s/api/site
 HTTP 200
 $site_path = .sitePath
-$pathname = to_path($site_path)
+$pathname = topath($site_path)
 
 GET %s/api/root$pathname
 HTTP 200
@@ -951,7 +951,7 @@ HTTP 200
 		t.Errorf("link = %#v, want the unwrapped plain string", m["link"])
 	}
 
-	// Without to_path, the same value is a single segment: percent-escaped.
+	// Without topath, the same value is a single segment: percent-escaped.
 	tools, err = ParseVirtualFile([]byte(fmt.Sprintf(`[get-site-plain]
 GET %s/api/site
 HTTP 200
@@ -969,12 +969,12 @@ HTTP 200
 		t.Fatal(err)
 	}
 	if gotPath != "/api/root%2Fsites%2FMy%20Site" {
-		t.Errorf("plain path = %q, want it percent-escaped without to_path", gotPath)
+		t.Errorf("plain path = %q, want it percent-escaped without topath", gotPath)
 	}
 }
 
-func TestExecuteSQLStepBindsToPathAsString(t *testing.T) {
-	// A to_path value bound in SQL is just the string — the mark is for
+func TestExecuteSQLStepBindsTopathAsString(t *testing.T) {
+	// A topath value bound in SQL is just the string — the mark is for
 	// URL templates, and a JSON blob would break the query silently.
 	var gotParams map[string]interface{}
 	runner := func(sqlText string, params map[string]interface{}) (map[string]interface{}, error) {
@@ -982,7 +982,7 @@ func TestExecuteSQLStepBindsToPathAsString(t *testing.T) {
 		return map[string]interface{}{"rows": []interface{}{}}, nil
 	}
 	tools, err := ParseVirtualFile([]byte(`[q]
-$p = to_path("/sites/My Site")
+$p = topath("/sites/My Site")
 
 SELECT * FROM sites WHERE path = $p
 
@@ -997,6 +997,63 @@ SELECT * FROM sites WHERE path = $p
 	}
 	if gotParams["p"] != "/sites/My Site" {
 		t.Errorf("params = %#v, want p bound as the plain string", gotParams)
+	}
+}
+
+func TestExecuteCheckedValues(t *testing.T) {
+	// Shaping with todate/toemail: the tool can only ever return checked
+	// data — a bad value fails the call, naming the culprit.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, `{"date": "Sept 5, 2026", "email": "Bob <bob@example.com>"}`)
+	}))
+	defer srv.Close()
+
+	tools, err := ParseVirtualFile([]byte(fmt.Sprintf(`[get-user] Fetch a user.
+GET %s/user
+
+HTTP 200
+{
+  "when": todate(.date),
+  "contact": toemail(.email)
+}
+`, srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ExecuteVirtualTool(http.DefaultClient, tools, "get-user", nil, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := result.(map[string]interface{})
+	if m["when"] != "2026-09-05" {
+		t.Errorf("when = %v, want 2026-09-05", m["when"])
+	}
+	if m["contact"] != "bob@example.com" {
+		t.Errorf("contact = %v, want bob@example.com", m["contact"])
+	}
+
+	// A garbage value surfaces as a tool error that names it.
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, `{"date": "tomorrow", "email": "bob@example.com"}`)
+	}))
+	defer srv2.Close()
+	tools, err = ParseVirtualFile([]byte(fmt.Sprintf(`[get-user] Fetch a user.
+GET %s/user
+
+HTTP 200
+{
+  "when": todate(.date),
+  "contact": toemail(.email)
+}
+`, srv2.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "get-user", nil, VirtualAuth{}, nil)
+	if err == nil || !strings.Contains(err.Error(), "tomorrow") {
+		t.Errorf("err = %v, want it to name the unparseable date", err)
 	}
 }
 
@@ -1056,6 +1113,168 @@ HTTP 200
 	}
 	if searchParams[0].Type != ParamString {
 		t.Errorf("query type = %v, want string", searchParams[0].Type)
+	}
+}
+
+func TestToolParamDefaults(t *testing.T) {
+	// `= <literal>` declares a default; it makes the parameter optional on
+	// its own — `?` is only needed for optionals without one.
+	tools, err := ParseVirtualFile([]byte(`[list] List items.
+$limit is number = 10
+$flag is boolean = true
+$status is "todo" | "done"? = "todo"
+$when is date? = "2026-01-01"
+$tag, $note is string = "hi"
+GET https://api.example.com/items?limit=$limit&flag=$flag&status=$status&when=$when&tag=$tag&note=$note
+
+HTTP 200
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]ToolParam{}
+	for _, p := range tools[0].Params {
+		params[p.Name] = p
+	}
+	want := map[string]struct {
+		opt bool
+		def interface{}
+	}{
+		"limit":  {true, float64(10)},
+		"flag":   {true, true},
+		"status": {true, "todo"},
+		"when":   {true, "2026-01-01"},
+		"tag":    {true, "hi"},
+		"note":   {true, "hi"},
+	}
+	if len(params) != len(want) {
+		t.Fatalf("params = %v, want exactly %v", params, want)
+	}
+	for name, w := range want {
+		p, ok := params[name]
+		if !ok {
+			t.Fatalf("param %q missing", name)
+		}
+		if !p.Optional {
+			t.Errorf("%s: Optional = false, a default implies optional", name)
+		}
+		if p.Default != w.def {
+			t.Errorf("%s: Default = %#v, want %#v", name, p.Default, w.def)
+		}
+	}
+	if got := params["status"].Values; len(got) != 2 || got[0] != "todo" || got[1] != "done" {
+		t.Errorf("status values = %v, enum intact", got)
+	}
+	if params["when"].Format != "date" {
+		t.Errorf("when format = %q, want date", params["when"].Format)
+	}
+}
+
+func TestToolParamDefaultErrors(t *testing.T) {
+	// A default is checked against its own type — and its own enum — at
+	// load time, so a bad one can never reach a call.
+	bad := []struct {
+		line, want string
+	}{
+		{`$x is number = "ten"`, "not a number"},
+		{`$x is boolean = "yes"`, "not a boolean"},
+		{`$x is string = bare`, "must be a quoted string"},
+		{`$x is object = {}`, "can't carry a default"},
+		{`$x is array = []`, "can't carry a default"},
+		{`$x is encrypted = "secret"`, "can't carry a default"},
+		{`$x is "a" | "b" = "c"`, "not one of the declared values"},
+	}
+	for _, tc := range bad {
+		_, err := ParseVirtualFile([]byte(fmt.Sprintf(`[q]
+%s
+GET https://x.example/$x
+
+HTTP 200
+`, tc.line)))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error = %v, want %q", tc.line, err, tc.want)
+		}
+	}
+
+	// FORM fields don't take defaults — they're tool-argument syntax.
+	_, err := ParseVirtualFile([]byte(`[q]
+FORM Hello
+  $name is string = "you"
+
+HTTP 200
+`))
+	if err == nil || !strings.Contains(err.Error(), "tool-argument syntax") {
+		t.Errorf("form default: error = %v, want the tool-argument-syntax rejection", err)
+	}
+}
+
+func TestExecuteOptionalDefault(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, `{}`)
+	}))
+	defer srv.Close()
+
+	tools, err := ParseVirtualFile([]byte(fmt.Sprintf(`[list] List items.
+$limit is number = 10
+GET %s/items?limit=$limit
+
+HTTP 200
+{"echo": $limit}
+`, srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Omitted: the default fills every position — the query pair appears
+	// with its value (not dropped, not empty), and jq sees the number.
+	result, err := ExecuteVirtualTool(http.DefaultClient, tools, "list", nil, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "limit=10" {
+		t.Errorf("query = %q, want limit=10", gotQuery)
+	}
+	if m := result.(map[string]interface{}); m["echo"] != float64(10) {
+		t.Errorf("echo = %v, want 10", m["echo"])
+	}
+
+	// Explicit: never overridden — not even by an empty string.
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "list",
+		map[string]interface{}{"limit": 25}, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "limit=25" {
+		t.Errorf("query = %q, want limit=25", gotQuery)
+	}
+}
+
+func TestExecuteSQLBindsDefault(t *testing.T) {
+	// A default binds like a caller value: boolean false, not NULL — the
+	// `?`-omitted placeholder would have bound NULL.
+	var gotParams map[string]interface{}
+	runner := func(sqlText string, params map[string]interface{}) (map[string]interface{}, error) {
+		gotParams = params
+		return map[string]interface{}{"rows": []interface{}{}}, nil
+	}
+	tools, err := ParseVirtualFile([]byte(`[q] Count open tasks.
+$done is boolean = false
+SELECT count(*) FROM tasks WHERE done = $done
+
+{"count": (.rows | length)}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ExecuteVirtualTool(http.DefaultClient, tools, "q", nil, VirtualAuth{}, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := gotParams["done"].(bool); !ok || got {
+		t.Errorf("params = %#v, want done bound as false", gotParams)
 	}
 }
 
