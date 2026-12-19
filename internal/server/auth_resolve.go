@@ -381,16 +381,18 @@ func (s *Server) mintForLegs(legs []*completedLeg, gateID, primaryID int64) (acc
 		if leg.upstream != nil {
 			provider := authProvider(leg.rec)
 			creds[provider] = *leg.upstream
-			up := upstreamRefreshLeg{
+			// The access token and its expiry ride in the leg too, not just
+			// when there is no refresh token: a refresh cycle whose token
+			// outlives the wrapper reseals this pair untouched rather than
+			// spending the refresh token.
+			upstreams[provider] = upstreamRefreshLeg{
 				AuthID:       leg.rec.ID,
 				RefreshToken: leg.upstream.UpstreamRefresh,
+				AccessToken:  leg.upstream.UpstreamToken,
 				TokenURL:     leg.upstream.UpstreamTokenURL,
 				Scopes:       leg.upstream.UpstreamScopes,
+				ExpiresAt:    leg.upstream.UpstreamExpiresAt,
 			}
-			if up.RefreshToken == "" {
-				up.AccessToken = leg.upstream.UpstreamToken
-			}
-			upstreams[provider] = up
 		}
 	}
 

@@ -1099,17 +1099,18 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	redirectURI := s.config.PublicBaseURL + "/service/callback"
 	var claims *OIDCClaims
 	var accessToken, refreshToken string
+	var upstreamExpiresAt int64
 	var err error
 	switch rec.Kind {
 	case db.AuthOIDC:
-		claims, accessToken, refreshToken, err = s.oidcExchangeCode(r.Context(), rec, code, p.verifier, p.oidcNonce, redirectURI)
+		claims, accessToken, refreshToken, upstreamExpiresAt, err = s.oidcExchangeCode(r.Context(), rec, code, p.verifier, p.oidcNonce, redirectURI)
 	case db.AuthMCP:
 		// No identity to learn: a random subject keeps each MCP-only
 		// login its own session rather than one shared by every visitor.
 		claims = &OIDCClaims{Subject: utils.GenNonce()}
-		accessToken, refreshToken, err = s.mcpExchangeCode(r.Context(), rec, code, p.verifier, redirectURI)
+		accessToken, refreshToken, upstreamExpiresAt, err = s.mcpExchangeCode(r.Context(), rec, code, p.verifier, redirectURI)
 	default:
-		claims, accessToken, refreshToken, err = s.oauth2ExchangeCode(r.Context(), rec, p.tokenEndpoint, code, p.verifier, p.clientID, p.clientSecret, redirectURI)
+		claims, accessToken, refreshToken, upstreamExpiresAt, err = s.oauth2ExchangeCode(r.Context(), rec, p.tokenEndpoint, code, p.verifier, p.clientID, p.clientSecret, redirectURI)
 	}
 	if err != nil {
 		s.callbackError(w, r, rec, "Code exchange failed", err)
@@ -1123,10 +1124,11 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		name:          claims.Name,
 		sub:           claims.Subject,
 		upstream: &sealedUpstreamData{
-			UpstreamToken:    accessToken,
-			UpstreamRefresh:  refreshToken,
-			UpstreamTokenURL: p.tokenEndpoint,
-			UpstreamScopes:   rec.Descriptor.Scopes,
+			UpstreamToken:     accessToken,
+			UpstreamRefresh:   refreshToken,
+			UpstreamTokenURL:  p.tokenEndpoint,
+			UpstreamScopes:    rec.Descriptor.Scopes,
+			UpstreamExpiresAt: upstreamExpiresAt,
 		},
 	}
 

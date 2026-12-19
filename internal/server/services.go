@@ -175,6 +175,15 @@ func checkIssuer(published, tokenIssuer, tenantID string) error {
 	return nil
 }
 
+// tokenExpiryUnix reports a token's expiry as unix seconds — 0 when the
+// provider gave no expires_in, so the token's life is unknown.
+func tokenExpiryUnix(tok *oauth2.Token) int64 {
+	if tok == nil || tok.Expiry.IsZero() {
+		return 0
+	}
+	return tok.Expiry.Unix()
+}
+
 func (s *Server) oidcBeginAuth(ctx context.Context, rec *db.AuthRecord, redirectURI string) (authURL, state, verifier, oidcNonce, tokenURL string, err error) {
 	provider, err := s.getOIDCProvider(ctx, rec.Descriptor.Issuer)
 	if err != nil {
@@ -202,11 +211,13 @@ func (s *Server) oidcBeginAuth(ctx context.Context, rec *db.AuthRecord, redirect
 
 // oidcExchangeCode exchanges the code against the record's issuer and
 // verifies the id_token. Providers that complete OAuth without an id_token
-// fall back to userinfo resolution.
-func (s *Server) oidcExchangeCode(ctx context.Context, rec *db.AuthRecord, code, verifier, oidcNonce, redirectURI string) (*OIDCClaims, string, string, error) {
+// fall back to userinfo resolution. The last return is the upstream access
+// token's expiry (unix seconds, 0 unknown) — what later refresh cycles use
+// to decide whether the token needs rotating at all.
+func (s *Server) oidcExchangeCode(ctx context.Context, rec *db.AuthRecord, code, verifier, oidcNonce, redirectURI string) (*OIDCClaims, string, string, int64, error) {
 	provider, err := s.getOIDCProvider(ctx, rec.Descriptor.Issuer)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("OIDC discovery: %w", err)
+		return nil, "", "", 0, fmt.Errorf("OIDC discovery: %w", err)
 	}
 
 	cfg := &oauth2.Config{
@@ -220,16 +231,16 @@ func (s *Server) oidcExchangeCode(ctx context.Context, rec *db.AuthRecord, code,
 	clientCtx := context.WithValue(ctx, oauth2.HTTPClient, s.httpClient)
 	tok, err := cfg.Exchange(clientCtx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return nil, "", "", fmt.Errorf("token exchange: %w", err)
+		return nil, "", "", 0, fmt.Errorf("token exchange: %w", err)
 	}
 
 	idTokenRaw, ok := tok.Extra("id_token").(string)
 	if !ok || idTokenRaw == "" {
 		claims, err := s.identityFromUserInfo(ctx, rec, provider, tok)
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", 0, err
 		}
-		return claims, tok.AccessToken, tok.RefreshToken, nil
+		return claims, tok.AccessToken, tok.RefreshToken, tokenExpiryUnix(tok), nil
 	}
 
 	// The issuer is checked by checkIssuer below, against what the provider
@@ -237,7 +248,7 @@ func (s *Server) oidcExchangeCode(ctx context.Context, rec *db.AuthRecord, code,
 	verifierConfig := &oidc.Config{ClientID: rec.Descriptor.ClientID, SkipIssuerCheck: true}
 	idToken, err := provider.Verifier(verifierConfig).Verify(ctx, idTokenRaw)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("id token verification: %w", err)
+		return nil, "", "", 0, fmt.Errorf("id token verification: %w", err)
 	}
 	var published struct {
 		Issuer string `json:"issuer"`
@@ -246,29 +257,29 @@ func (s *Server) oidcExchangeCode(ctx context.Context, rec *db.AuthRecord, code,
 		ID string `json:"tid"`
 	}
 	if err := provider.Claims(&published); err != nil {
-		return nil, "", "", fmt.Errorf("discovery document: %w", err)
+		return nil, "", "", 0, fmt.Errorf("discovery document: %w", err)
 	}
 	if err := idToken.Claims(&tenant); err != nil {
-		return nil, "", "", fmt.Errorf("id token claims: %w", err)
+		return nil, "", "", 0, fmt.Errorf("id token claims: %w", err)
 	}
 	if err := checkIssuer(published.Issuer, idToken.Issuer, tenant.ID); err != nil {
-		return nil, "", "", fmt.Errorf("id token verification: %w", err)
+		return nil, "", "", 0, fmt.Errorf("id token verification: %w", err)
 	}
 
 	claims := &OIDCClaims{Raw: make(map[string]interface{})}
 	if err := idToken.Claims(claims); err != nil {
-		return nil, "", "", fmt.Errorf("id token claims: %w", err)
+		return nil, "", "", 0, fmt.Errorf("id token claims: %w", err)
 	}
 	if claims.Nonce != oidcNonce {
-		return nil, "", "", fmt.Errorf("nonce mismatch")
+		return nil, "", "", 0, fmt.Errorf("nonce mismatch")
 	}
 	if emailMarkedUnverified(claims.Verified) {
 		claims.Email = ""
 	}
 	if err := idToken.Claims(&claims.Raw); err != nil {
-		return nil, "", "", fmt.Errorf("id token raw claims: %w", err)
+		return nil, "", "", 0, fmt.Errorf("id token raw claims: %w", err)
 	}
-	return claims, tok.AccessToken, tok.RefreshToken, nil
+	return claims, tok.AccessToken, tok.RefreshToken, tokenExpiryUnix(tok), nil
 }
 
 // ── OAuth2 (explicit-endpoint, GitHub-shaped) ───────────────────────
@@ -347,8 +358,9 @@ func (s *Server) oauth2BeginAuth(ctx context.Context, rec *db.AuthRecord, redire
 }
 
 // oauth2ExchangeCode exchanges the code at tokenEndpoint and resolves the
-// caller's identity through the record's userinfo endpoints.
-func (s *Server) oauth2ExchangeCode(ctx context.Context, rec *db.AuthRecord, tokenEndpoint, code, verifier, clientID, clientSecret, redirectURI string) (*OIDCClaims, string, string, error) {
+// caller's identity through the record's userinfo endpoints. The last
+// return is the upstream access token's expiry (unix seconds, 0 unknown).
+func (s *Server) oauth2ExchangeCode(ctx context.Context, rec *db.AuthRecord, tokenEndpoint, code, verifier, clientID, clientSecret, redirectURI string) (*OIDCClaims, string, string, int64, error) {
 	cfg := &oauth2.Config{
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
@@ -358,13 +370,13 @@ func (s *Server) oauth2ExchangeCode(ctx context.Context, rec *db.AuthRecord, tok
 	clientCtx := context.WithValue(ctx, oauth2.HTTPClient, s.httpClient)
 	tok, err := cfg.Exchange(clientCtx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return nil, "", "", fmt.Errorf("token exchange: %w", err)
+		return nil, "", "", 0, fmt.Errorf("token exchange: %w", err)
 	}
 	claims, err := s.identityFromUserInfo(ctx, rec, nil, tok)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", 0, err
 	}
-	return claims, tok.AccessToken, tok.RefreshToken, nil
+	return claims, tok.AccessToken, tok.RefreshToken, tokenExpiryUnix(tok), nil
 }
 
 // identityFromUserInfo resolves who the user is when no id_token exists:
@@ -688,7 +700,7 @@ func (s *Server) mcpAuthRecord(ctx context.Context, svc *db.Service) (*db.AuthRe
 // mcpExchangeCode trades an MCP server's authorization code for its
 // tokens. MCP servers prove no identity — there is no id_token or userinfo
 // to ask — so only the tokens come back.
-func (s *Server) mcpExchangeCode(ctx context.Context, rec *db.AuthRecord, code, verifier, redirectURI string) (accessToken, refreshToken string, err error) {
+func (s *Server) mcpExchangeCode(ctx context.Context, rec *db.AuthRecord, code, verifier, redirectURI string) (accessToken, refreshToken string, expiresAt int64, err error) {
 	cfg := &oauth2.Config{
 		ClientID:     rec.Descriptor.ClientID,
 		ClientSecret: rec.Descriptor.ClientSecret,
@@ -703,9 +715,9 @@ func (s *Server) mcpExchangeCode(ctx context.Context, rec *db.AuthRecord, code, 
 		oauth2.SetAuthURLParam("resource", rec.Descriptor.Resource),
 	)
 	if err != nil {
-		return "", "", fmt.Errorf("token exchange: %w", err)
+		return "", "", 0, fmt.Errorf("token exchange: %w", err)
 	}
-	return tok.AccessToken, tok.RefreshToken, nil
+	return tok.AccessToken, tok.RefreshToken, tokenExpiryUnix(tok), nil
 }
 
 // ── Fresh Breath JWT ────────────────────────────────────────────────
@@ -724,6 +736,12 @@ const (
 	refreshGraceWindow = 30 * time.Second
 	pendingAuthTTL     = 30 * time.Minute // login link stays usable this long; retries allowed
 
+	// upstreamRefreshMargin is the slack an upstream access token needs
+	// past the wrapper's next expiry before its refresh is skipped: calls
+	// still in flight near the end of a cycle spend the sealed token, and
+	// clocks drift.
+	upstreamRefreshMargin = time.Minute
+
 	// uploadExtractMaxBytes caps anything this server extracts to disk —
 	// the zip inside an app web upload, and the tarball inside an update
 	// archive — regardless of how small it was compressed. Extraction
@@ -738,11 +756,15 @@ const (
 )
 
 // sealedUpstreamData is one provider's upstream credential inside a token.
+// UpstreamExpiresAt is the upstream access token's own expiry as unix
+// seconds, taken from the exchange response's expires_in — 0 when the
+// provider says nothing, meaning the token's life is unknown.
 type sealedUpstreamData struct {
-	UpstreamToken    string `json:"upstream_token"`
-	UpstreamRefresh  string `json:"upstream_refresh,omitempty"`
-	UpstreamTokenURL string `json:"upstream_token_url,omitempty"`
-	UpstreamScopes   string `json:"upstream_scopes,omitempty"`
+	UpstreamToken     string `json:"upstream_token"`
+	UpstreamRefresh   string `json:"upstream_refresh,omitempty"`
+	UpstreamTokenURL  string `json:"upstream_token_url,omitempty"`
+	UpstreamScopes    string `json:"upstream_scopes,omitempty"`
+	UpstreamExpiresAt int64  `json:"upstream_expires_at,omitempty"`
 }
 
 // sealedCreds maps auth provider slug → that provider's upstream credential.
@@ -1055,14 +1077,25 @@ func (s *Server) verifyAndUnwrapToken(raw string, expectedAuthID int64) (*freshb
 // upstreamRefreshLeg carries what's needed to refresh one provider's
 // upstream credential: the refresh token itself, the endpoint it rotated
 // from, and the record whose client credentials authenticate the request.
-// An upstream that issued no refresh token keeps its access token here
-// instead, and each refresh carries it forward as-is.
+// The current access token and its expiry ride along too — a refresh
+// cycle whose token outlives the wrapper reseals them untouched instead
+// of spending the refresh token. ExpiresAt is unix seconds, 0 unknown.
 type upstreamRefreshLeg struct {
 	AuthID       int64  `json:"auth_id"`
 	RefreshToken string `json:"refresh_token,omitempty"`
 	AccessToken  string `json:"access_token,omitempty"`
 	TokenURL     string `json:"token_url,omitempty"`
 	Scopes       string `json:"scopes,omitempty"`
+	ExpiresAt    int64  `json:"expires_at,omitempty"`
+}
+
+// upstreamOutlivesWrapper reports whether leg's sealed access token is
+// good past the wrapper's next expiry — the whole of the cycle it would be
+// sealed into, plus slack for the calls that spend it near the end and for
+// clock drift. An unknown expiry (0) never skips: there is nothing to
+// lean on, so the refresh token is spent as before.
+func upstreamOutlivesWrapper(leg upstreamRefreshLeg, now time.Time) bool {
+	return leg.ExpiresAt > now.Add(accessTokenTTL+upstreamRefreshMargin).Unix()
 }
 
 // freshbreathRefreshData is the payload sealed inside a refresh token.
