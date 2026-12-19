@@ -39,6 +39,22 @@
         return { tools, search };
       },
 
+      // Signs in through a service, then forces two session refreshes —
+      // the browser's HttpOnly cookies carry the refresh token, so this
+      // exercises exactly what the wrapper spends — and proves the
+      // resealed credential still serves.
+      async refresh() {
+        const svc = await login(params.get("service"));
+        const s = svc.session;
+        const before = s.token;
+        await s.refresh();
+        const once = s.token;
+        await s.refresh();
+        const rotated = [before !== once, once !== s.token];
+        const user = await svc.callTool("whoami");
+        return { rotated, authID: s.authID, user };
+      },
+
       // Signs in to the page's own gate and nothing else.
       async gate() {
         await login();
