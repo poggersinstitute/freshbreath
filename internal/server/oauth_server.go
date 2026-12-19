@@ -780,9 +780,10 @@ func (os *oauthServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Re
 	rt := r.Form.Get("refresh_token")
 	fromForm := rt != ""
 	if rt == "" {
-		if c, err := r.Cookie("refresh_token"); err == nil {
-			rt = c.Value
-		}
+		// The browser's copy: one cookie, or the chunked parts of a fat
+		// token (browsers drop cookies over 4096 bytes — see
+		// makeRefreshCookie). Incomplete parts read as no token.
+		rt = refreshTokenFromRequest(r)
 	}
 	if rt == "" {
 		oauthWriteError(w, http.StatusBadRequest, "invalid_request", "missing refresh_token")

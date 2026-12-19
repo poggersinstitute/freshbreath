@@ -1172,6 +1172,108 @@ func (s *Server) mintRefreshToken(data freshbreathRefreshData) (string, error) {
 	return josejwt.Signed(sig).Claims(claims).Serialize()
 }
 
+// ── Chunked refresh cookies ───────────────────────────────────────
+//
+// Browsers enforce RFC 6265's 4096-byte cookie limit silently — no
+// error, no log — and a wrapped session sealing fat upstream tokens (an
+// Entra access token plus its refresh token, base64'd twice inside the
+// refresh JWT) sails past it. The cookie therefore chunks: parts named
+// refresh_token_0…, each under the limit, all sharing the record's own
+// /oauth/token/{authID} path — the one endpoint that spends them — so
+// the extra cookies ride nowhere else. A token that fits stays the
+// single cookie it always was, and the parts are self-describing
+// (v2.<count>.<index>.<chunk>): the join takes exactly the set part 0
+// names, so surplus parts left by an older, fatter rotation are inert,
+// and chunks of different tokens can never recombine into anything
+// that verifies.
+
+const (
+	// refreshCookieChunk is the largest value one refresh cookie part
+	// may carry, with room for its v2.<n>.<i>. header. The browser's hard
+	// ceiling is 4096 bytes name+value; the margin covers the name and
+	// encoding slack.
+	refreshCookieChunk = 3788
+
+	// refreshCookiePartPrefix names the chunked parts, in order.
+	refreshCookiePartPrefix = "refresh_token_"
+)
+
+// splitRefreshCookie renders a refresh token as cookie values: itself
+// when it fits one cookie, else v2.<n>.<i>.<chunk> parts.
+func splitRefreshCookie(rt string) []string {
+	if len(rt) <= refreshCookieChunk {
+		return []string{rt}
+	}
+	chunkSize := refreshCookieChunk - len("v2.99.99.") // worst-case part header
+	var chunks []string
+	for len(rt) > chunkSize {
+		chunks = append(chunks, rt[:chunkSize])
+		rt = rt[chunkSize:]
+	}
+	chunks = append(chunks, rt)
+	out := make([]string, len(chunks))
+	for i, c := range chunks {
+		out[i] = "v2." + strconv.Itoa(len(chunks)) + "." + strconv.Itoa(i) + "." + c
+	}
+	return out
+}
+
+// parseRefreshPart decodes one part's v2.<count>.<index>.<chunk> value.
+// The count cap bounds the join loop against a hostile part header.
+func parseRefreshPart(v string) (n, i int, chunk string, ok bool) {
+	rest, found := strings.CutPrefix(v, "v2.")
+	if !found {
+		return 0, 0, "", false
+	}
+	ns, rest, found := strings.Cut(rest, ".")
+	if !found {
+		return 0, 0, "", false
+	}
+	is, chunk, found := strings.Cut(rest, ".")
+	if !found {
+		return 0, 0, "", false
+	}
+	n, err := strconv.Atoi(ns)
+	if err != nil || n < 1 || n > 64 {
+		return 0, 0, "", false
+	}
+	i, err = strconv.Atoi(is)
+	if err != nil || i < 0 || i >= n {
+		return 0, 0, "", false
+	}
+	return n, i, chunk, true
+}
+
+// refreshTokenFromRequest recovers the refresh token a browser presents:
+// the one cookie when that's the shape it was set in, else the parts of a
+// chunked one, joined per the count part 0 declares. Incomplete or
+// inconsistent parts read as no token at all.
+func refreshTokenFromRequest(r *http.Request) string {
+	if c, err := r.Cookie("refresh_token"); err == nil && c.Value != "" {
+		return c.Value
+	}
+	c0, err := r.Cookie(refreshCookiePartPrefix + "0")
+	if err != nil {
+		return ""
+	}
+	n, i, join, ok := parseRefreshPart(c0.Value)
+	if !ok || i != 0 {
+		return ""
+	}
+	for k := 1; k < n; k++ {
+		c, err := r.Cookie(refreshCookiePartPrefix + strconv.Itoa(k))
+		if err != nil {
+			return ""
+		}
+		_, idx, chunk, ok := parseRefreshPart(c.Value)
+		if !ok || idx != k {
+			return ""
+		}
+		join += chunk
+	}
+	return join
+}
+
 func (s *Server) makeRefreshCookie(w http.ResponseWriter, r *http.Request, data freshbreathRefreshData) (string, error) {
 	rt, err := s.mintRefreshToken(data)
 	if err != nil {
@@ -1192,15 +1294,46 @@ func (s *Server) makeRefreshCookie(w http.ResponseWriter, r *http.Request, data 
 	// proxy's X-Forwarded-Proto), with TLSCertFile as a fallback, so the
 	// TLS-terminating-proxy deployment still gets a Secure cookie (R10).
 	secure := s.schemeOf(r) == "https" || s.config.TLSCertFile != ""
-	http.SetCookie(w, &http.Cookie{
-		Name:     "refresh_token",
-		Value:    rt,
-		Path:     "/oauth/token/" + strconv.FormatInt(data.AuthID, 10),
-		MaxAge:   int(refreshTokenTTL.Seconds()),
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteStrictMode,
-	})
+	path := "/oauth/token/" + strconv.FormatInt(data.AuthID, 10)
+	setPart := func(name, value string, maxAge int) {
+		http.SetCookie(w, &http.Cookie{
+			Name: name, Value: value, Path: path, MaxAge: maxAge,
+			HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
+		})
+	}
+	// A token that fits one cookie stays the single cookie it always was.
+	// A fat one — a wrapped session with fat upstream tokens — chunks into
+	// parts under the browser's silent 4096-byte limit, and the plain cookie
+	// is deleted so a stale single can't shadow the parts.
+	parts := splitRefreshCookie(rt)
+	if len(parts) == 1 {
+		setPart("refresh_token", rt, int(refreshTokenTTL.Seconds()))
+	} else {
+		for i, chunk := range parts {
+			setPart(refreshCookiePartPrefix+strconv.Itoa(i), chunk, int(refreshTokenTTL.Seconds()))
+		}
+		setPart("refresh_token", "", -1)
+	}
+	// Clear part indices the new token doesn't use: upstream token sizes
+	// vary between rotations, so an earlier, fatter one may have left parts
+	// beyond the current count. They'd be inert (part 0 names the count)
+	// but there's no reason to keep them in the jar.
+	maxPart := -1
+	for _, c := range r.Cookies() {
+		if !strings.HasPrefix(c.Name, refreshCookiePartPrefix) {
+			continue
+		}
+		if i, err := strconv.Atoi(strings.TrimPrefix(c.Name, refreshCookiePartPrefix)); err == nil && i > maxPart {
+			maxPart = i
+		}
+	}
+	clearFrom := len(parts) // the first index the new token doesn't use
+	if len(parts) == 1 {
+		clearFrom = 0 // a single cookie makes every part surplus
+	}
+	for i := clearFrom; i <= maxPart; i++ {
+		setPart(refreshCookiePartPrefix+strconv.Itoa(i), "", -1)
+	}
 	return rt, nil
 }
 
