@@ -239,7 +239,8 @@
       font-size: 12px;
     }
 
-    #result {
+    #result,
+    #exec-output {
       font-family: var(--font-mono);
       font-size: 12px;
       line-height: 1.6;
@@ -337,6 +338,18 @@
       </div>
     </div>
 
+    <!-- Run a command -->
+    <div class="panel hidden" id="exec-panel">
+      <div class="panel-header">Command</div>
+      <div class="panel-body">
+        <div style="display:flex;gap:8px">
+          <input id="exec-input" placeholder="uptime" autocomplete="off" spellcheck="false" style="flex:1" />
+          <button class="btn btn-primary" id="exec-btn">Run</button>
+        </div>
+        <pre id="exec-output" class="hidden" style="margin-top:10px"></pre>
+      </div>
+    </div>
+
     <!-- Known hosts -->
     <div class="panel hidden" id="hosts-panel">
       <div class="panel-header">Known Hosts</div>
@@ -393,6 +406,10 @@
     const hostsEmpty  = document.getElementById("hosts-empty");
     const dropZone    = document.getElementById("drop-zone");
     const fileInput   = document.getElementById("file-input");
+    const execPanel   = document.getElementById("exec-panel");
+    const execInput   = document.getElementById("exec-input");
+    const execOutput  = document.getElementById("exec-output");
+    const execBtn     = document.getElementById("exec-btn");
 
     // ── helpers ──
 
@@ -490,6 +507,7 @@
             disconnectBtn.classList.remove("hidden");
             browserPanel.classList.remove("hidden");
             hostsPanel.classList.remove("hidden");
+            execPanel.classList.remove("hidden");
             loadFiles(currentPath);
             loadHosts();
           }).catch(() => {
@@ -516,6 +534,7 @@
       disconnectBtn.classList.add("hidden");
       browserPanel.classList.add("hidden");
       hostsPanel.classList.add("hidden");
+      execPanel.classList.add("hidden");
       document.getElementById("result-panel").classList.add("hidden");
     };
 
@@ -550,6 +569,7 @@
         disconnectBtn.classList.remove("hidden");
         browserPanel.classList.remove("hidden");
         hostsPanel.classList.remove("hidden");
+        execPanel.classList.remove("hidden");
         loadFiles("/");
         loadHosts();
       } catch (e) {
@@ -576,9 +596,38 @@
       disconnectBtn.disabled = false;
       browserPanel.classList.add("hidden");
       hostsPanel.classList.add("hidden");
+      execPanel.classList.add("hidden");
       fileList.innerHTML = "";
       hostList.innerHTML = "";
     };
+
+    // ── run a command ──
+
+    async function runCommand() {
+      const command = execInput.value.trim();
+      if (!command || !sessionId) return;
+      execBtn.disabled = true;
+      execOutput.classList.remove("hidden");
+      execOutput.textContent = `… running ${command}`;
+      try {
+        const res = await frbr(`/api/ssh/sessions/${sessionId}/exec`, {
+          method: "POST",
+          body: { command },
+        });
+        const body = (res.stdout || "") + (res.stderr || "");
+        const head = `[exit ${res.exitCode}${res.truncated ? ", output truncated" : ""}]`;
+        execOutput.textContent = `${head}\n${body.trim() || "(no output)"}`;
+      } catch (e) {
+        execOutput.textContent = e.message;
+      } finally {
+        execBtn.disabled = false;
+      }
+    }
+
+    execBtn.onclick = runCommand;
+    execInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runCommand();
+    });
 
     // ── file browser ──
 

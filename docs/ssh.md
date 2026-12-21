@@ -1,10 +1,10 @@
 ---
 advanced: 3
-title: SSH and file sync
+title: SSH: files and commands
 icon: 🔐
 minutes: 5
-blurb: Let a browser app push files to a real server, without ever holding a key.
-short: Fresh Breath keeps an SSH key for each user, sealed with their passphrase. Signing in unseals it into the server's agent for an hour; your app opens a session to a host and syncs files over it, all through api(). The browser never sees the key.
+blurb: Let a browser app push files to a real server — and run commands there — without ever holding a key.
+short: Fresh Breath keeps an SSH key for each user, sealed with their passphrase. Signing in unseals it into the server's agent for an hour; your app opens a session to a host, syncs files and runs commands over it, all through api(). The browser never sees the key.
 ---
 
 ## Your key
@@ -89,6 +89,32 @@ refuse a corrupt one with a `409`.
 Read the Fresh Breath SSH guide. Then add a Deploy button to my app [app] that mirrors its build folder to /var/www on [your server] using the diff, through api().
 </Say>
 
+## Run a command
+
+Deploy buttons usually need more than files — restart a service, run a
+migration. The session API runs a command on the host and hands back its
+streams:
+
+```js
+const res = await api(session, `/api/ssh/sessions/${sessionId}/exec`, {
+  method: "POST",
+  body: { command: "systemctl restart nginx" },
+});
+const { exitCode, stdout, stderr } = await res.json();
+```
+
+A command that fails is still a command that ran: a nonzero `exitCode`
+comes back in a `200`, ready to show. Only a command that never finishes
+— the host is gone, the connection died — answers a `502`.
+
+Two caps, both generous: a stream past 10 MB is kept cut short (the
+response says `truncated: true`), and a command runs at most ten minutes.
+Chatty builds should redirect to a file and sync it instead.
+
+<Say>
+Add a Restart button to my app [app] that runs systemctl restart [service] on [your server] through the SSH session, and shows me what it printed.
+</Say>
+
 ## Two clocks, and a few more things
 
 1. **The unlocked key lasts an hour.** After that, opening a *new* session
@@ -102,11 +128,6 @@ Read the Fresh Breath SSH guide. Then add a Deploy button to my app [app] that m
    deliberately forgets the old one.
 4. **Git, too.** The same key can sign commits and pull from or push to a
    repository over SSH, through `/api/ssh/git/…`.
-
-::: warning Files, not shells
-Sessions do file operations over SFTP. There's no endpoint for running
-commands on the remote host.
-:::
 
 ::: details Under the hood
 The key is encrypted at rest with Argon2id and AES-256-GCM, and decrypted

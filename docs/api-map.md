@@ -254,6 +254,7 @@ once the handler stashes the verified user in context.
 |---|---|---|
 | `/api/ssh/sessions` | POST | Open session `{host, port=22, username=email}` → `{sessionId, expiresAt}` |
 | `/api/ssh/sessions/{id}` | GET/DELETE | Inspect / close; 401 step-up when agent key lapsed |
+| `/api/ssh/sessions/{id}/exec` | POST | Run a command on the session's host `{command}` → `{exitCode, stdout, stderr, truncated}`. Any exit status is a 200; a 502 means the command never finished (streams cap at 10 MB, runs at 10 min) |
 | `/api/ssh/known-hosts` | GET | TOFU host-key list |
 | `/api/ssh/known-hosts/{host}:{port}` | DELETE | Forget a host key (for changed keys) |
 | `/api/ssh/git/sign` | POST | SSH-sign commits `{commits: [...]}` → armored SIGNATURE + GitHub format |

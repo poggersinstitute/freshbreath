@@ -2,10 +2,12 @@ package sshkit
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -42,6 +44,98 @@ type Session struct {
 	ExpiresAt   time.Time
 
 	closed bool // connections shut at expiry; guarded by SessionManager.mu
+}
+
+// execOutMax bounds how much of one command stream RunCommand keeps.
+// Past it the stream is drained, not stored, and the result says so — a
+// runaway command can neither balloon memory nor stall on a full buffer.
+const execOutMax = 10 << 20
+
+// ExecResult is what a run left behind: the command's two streams
+// (truncated at execOutMax, flagged when that happened) and its exit
+// status.
+type ExecResult struct {
+	Stdout    string
+	Stderr    string
+	ExitCode  int
+	Truncated bool
+}
+
+// RunCommand runs cmd on the session's host and returns what it left
+// behind. The command's own exit status — whatever it is — is a result,
+// not an error: err is non-nil only when the command never finished
+// cleanly (transport trouble, no exit status reported, or ctx cancelled
+// before the end).
+func (s *Session) RunCommand(ctx context.Context, cmd string) (ExecResult, error) {
+	ch, err := s.SSHClient.NewSession()
+	if err != nil {
+		return ExecResult{}, fmt.Errorf("open session channel: %w", err)
+	}
+	defer ch.Close()
+
+	stdoutR, err := ch.StdoutPipe()
+	if err != nil {
+		return ExecResult{}, err
+	}
+	stderrR, err := ch.StderrPipe()
+	if err != nil {
+		return ExecResult{}, err
+	}
+	if err := ch.Start(cmd); err != nil {
+		return ExecResult{}, fmt.Errorf("start command: %w", err)
+	}
+
+	var out, errOut cappedBuf = cappedBuf{limit: execOutMax}, cappedBuf{limit: execOutMax}
+	copies := make(chan error, 2)
+	go func() { _, err := io.Copy(&out, stdoutR); copies <- err }()
+	go func() { _, err := io.Copy(&errOut, stderrR); copies <- err }()
+
+	exited := make(chan error, 1)
+	go func() { exited <- ch.Wait() }()
+
+	select {
+	case err := <-exited:
+		<-copies
+		<-copies
+		res := ExecResult{
+			Stdout:    out.buf.String(),
+			Stderr:    errOut.buf.String(),
+			Truncated: out.full || errOut.full,
+		}
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) {
+			res.ExitCode = exitErr.ExitStatus()
+			return res, nil
+		}
+		return res, err // nil, *ExitMissingError, or transport trouble
+	case <-ctx.Done():
+		// Closing the channel tears the connection side down and the
+		// remote host kills the command.
+		ch.Close()
+		<-exited
+		return ExecResult{}, ctx.Err()
+	}
+}
+
+// cappedBuf stores writes up to limit and swallows the rest, so a
+// gushing stream is drained rather than collected.
+type cappedBuf struct {
+	buf   bytes.Buffer
+	limit int
+	full  bool
+}
+
+func (b *cappedBuf) Write(p []byte) (int, error) {
+	keep := b.limit - b.buf.Len()
+	if keep > len(p) {
+		keep = len(p)
+	} else {
+		b.full = true
+	}
+	if keep > 0 {
+		b.buf.Write(p[:keep])
+	}
+	return len(p), nil
 }
 
 // SessionManager manages SSH sessions. Each session is an authenticated
