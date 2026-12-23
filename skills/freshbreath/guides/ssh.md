@@ -16,7 +16,7 @@ The shape of it:
    flow described in the auth guide.)
 4. Your app **opens a session** to a host and gets a `sessionId`.
 5. You use that `sessionId` to **sync files** (list / diff / upload / download /
-   delete) over SFTP.
+   delete) over SFTP and **run commands** — all as the user, through their key.
 
 ---
 
@@ -256,7 +256,32 @@ it skips every byte that's already in place.
 
 ---
 
-## 6. Putting It Together
+## 6. Run a Command
+
+The same session runs shell commands on the host — `POST
+/api/ssh/sessions/{id}/exec` with `{command}`:
+
+```js
+const res = await sshFetch(`/api/ssh/sessions/${sessionId}/exec`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ command: "systemctl restart nginx" }),
+});
+const { exitCode, stdout, stderr, truncated } = await res.json();
+```
+
+The response is the command's report: `exitCode` is its own status,
+`stdout` and `stderr` its streams, `truncated` true when a stream was cut
+at the 10 MB cap. A **nonzero exit is a 200** — the command ran; react to
+`exitCode` in your UI. A `502` means it never finished cleanly (connection
+died, or the host never reported a status). Runs cap at 10 minutes; a
+caller that walks away cancels its own command.
+
+Runs are audited (`ssh_exec`, with the command in the entry).
+
+---
+
+## 7. Putting It Together
 
 ```js
 import { login } from "https://localhost:9009/frbr.js?your-app-nonce";
@@ -316,7 +341,7 @@ await sshFetch(`/api/ssh/sessions/${sessionId}`, { method: "DELETE" });
 - **Integrity.** Upload's `X-Hash` is optional but recommended — it turns a
   silent corrupt write into a loud `409`. Diff relies on the same SHA-256s, so
   reuse them.
-- **No remote command execution (yet).** Sessions currently expose **SFTP file
-  operations only** — there's no endpoint to run shell commands or `git` over the
-  session. If you need to drive Git on the remote, that capability isn't wired up
-  through this API today.
+- **No interactive shells or pty.** Exec runs one command per call, no
+  terminal attached — no `vim`, no `top`. For anything interactive, that
+  capability isn't wired up through this API. (Git on the remote host is
+  better served by your own `git` + the session's file sync anyway.)

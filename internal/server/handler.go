@@ -485,6 +485,7 @@ func (s *Server) SetupRoutes() {
 	// SSH sessions — require app access
 	s.mux.HandleFunc("/api/ssh/sessions", s.authWrap(pipeline(s.handleSSHSessions, s.requireAppServiceAccess("ssh"))))
 	s.mux.HandleFunc("/api/ssh/sessions/", s.authWrap(pipeline(s.handleSSHSessionDetail, s.requireAppServiceAccess("ssh"))))
+	s.mux.HandleFunc("/api/ssh/sessions/{id}/exec", s.authWrap(pipeline(s.handleSSHSessionExec, s.requireAppServiceAccess("ssh"))))
 
 	// Git over SSH — same access gate as SSH sessions (sign/branches/pull/commit)
 	s.mux.HandleFunc("/api/ssh/git/sign", s.authWrap(pipeline(s.handleGitSign, s.requireAppServiceAccess("ssh"))))
@@ -3763,7 +3764,65 @@ func (s *Server) handleSSHSessionDetail(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// handleSSHHostKeys handles GET /api/ssh/known-hosts — list all stored host keys.
+// sshExecTimeout caps one command run. The HTTP server sets no
+// WriteTimeout (it would cut streaming responses), so without this a
+// hung command would hold its request forever; a caller that walks away
+// cancels r.Context() first.
+const sshExecTimeout = 10 * time.Minute
+
+// handleSSHSessionExec handles POST /api/ssh/sessions/{id}/exec — run a
+// command on the session's host. The command's own exit status, whatever
+// it is, comes back in a 200; a 502 means the command never finished
+// cleanly.
+func (s *Server) handleSSHSessionExec(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		Command string `json:"command"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+	if req.Command == "" {
+		http.Error(w, "command is required", http.StatusBadRequest)
+		return
+	}
+
+	session, err := s.sessionMgr.Get(r.PathValue("id"), sessionUserID(r))
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	user, _ := r.Context().Value(userKey).(*db.User)
+
+	ctx, cancel := context.WithTimeout(r.Context(), sshExecTimeout)
+	defer cancel()
+	res, err := session.RunCommand(ctx, req.Command)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Command failed: %v", err), http.StatusBadGateway)
+		return
+	}
+
+	if user != nil {
+		cmd := req.Command
+		if len(cmd) > 256 {
+			cmd = cmd[:256] + "..."
+		}
+		_ = s.store.LogAudit(user.ID, user.Email, "ssh_exec", fmt.Sprintf("%s@%s:%d: %s", session.Username, session.Host, session.Port, cmd))
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"exitCode":  res.ExitCode,
+		"stdout":    res.Stdout,
+		"stderr":    res.Stderr,
+		"truncated": res.Truncated,
+	})
+}
 func (s *Server) handleSSHHostKeys(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
