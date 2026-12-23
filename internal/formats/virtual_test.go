@@ -3404,3 +3404,36 @@ GET https://example.com
 		t.Errorf("description = %q", got)
 	}
 }
+
+// A text response that isn't JSON (here WebVTT) reaches jq as a string
+// under .value; a body labelled JSON that doesn't parse is still an error.
+func TestTextResponseBody(t *testing.T) {
+	const vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v Ann>Hello</v>\n"
+	contentType := "text/vtt"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", contentType)
+		fmt.Fprint(w, vtt)
+	}))
+	defer ts.Close()
+
+	tools, err := ParseVirtualFile([]byte("[vtt] Fetch a transcript.\n\nGET https://example.com/t\n\nHTTP 200\n\n{\n  \"text\": .value\n}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools[0].Steps[0].URL = ts.URL + "/t"
+	got, err := ExecuteVirtualTool(http.DefaultClient, tools, "vtt", nil, VirtualAuth{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := got.(map[string]interface{}); !ok || m["text"] != vtt {
+		t.Fatalf("result = %#v, want the body as text", got)
+	}
+
+	contentType = "application/json; charset=utf-8"
+	if _, err := ExecuteVirtualTool(http.DefaultClient, tools, "vtt", nil, VirtualAuth{}, nil); err == nil || !strings.Contains(err.Error(), "parse response") {
+		t.Fatalf("JSON-labelled non-JSON body: err = %v, want a parse error", err)
+	}
+	if !isJSONMediaType("application/problem+json") || isJSONMediaType("text/vtt") || isJSONMediaType("") {
+		t.Fatal("isJSONMediaType")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"poggers.institute/freshbreath/internal/utils"
 )
@@ -2051,11 +2053,17 @@ func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]
 			return nil, &ErrUpstreamStatus{Status: resp.StatusCode, Raw: string(respBody)}
 		}
 
-		// Parse response body into scope for the next step.
+		// Parse response body into scope for the next step. A text body
+		// that isn't JSON (text/vtt, text/csv, text/plain, …) reaches jq as
+		// a string under .value; a body that claims to be JSON, or isn't
+		// text at all, still has to parse.
 		var parsed interface{}
 		if len(respBody) > 0 {
 			if err := json.Unmarshal(respBody, &parsed); err != nil {
-				return nil, fmt.Errorf("step %d, parse response: %w", stepIdx, err)
+				if isJSONMediaType(resp.Header.Get("Content-Type")) || !utf8.Valid(respBody) {
+					return nil, fmt.Errorf("step %d, parse response: %w", stepIdx, err)
+				}
+				parsed = string(respBody)
 			}
 		}
 		if m, ok := parsed.(map[string]interface{}); ok {
@@ -2074,6 +2082,16 @@ func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]
 
 	// No shaping on the final step — return raw scope (the last response body).
 	return scope, nil
+}
+
+// isJSONMediaType reports whether a Content-Type names JSON:
+// application/json or any +json suffix type.
+func isJSONMediaType(contentType string) bool {
+	mt, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	return mt == "application/json" || strings.HasSuffix(mt, "+json")
 }
 
 // elicitationID returns a fresh crypto-random ID for one elicitation. It
