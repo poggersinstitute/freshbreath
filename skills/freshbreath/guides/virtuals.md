@@ -481,6 +481,12 @@ bodies stay backstage. Note the rhythm: `.` always means *the response the
 step just got*, so each assignment has to be written under its own request.
 The closing block is the only place where all of them are in scope at once.
 
+A response that isn't json but is text (a `text/vtt` transcript, a
+`text/csv` export) arrives as a string at `.value`, so shape it like any
+other value: `{"transcript": .value}`, or split it into lines with jq. a body
+labelled `application/json` that doesn't parse, or one that isn't text at all,
+fails the step.
+
 ### Redacting and reshaping responses
 
 Because shaping (and the bare statements before a request) are jq, you can do
